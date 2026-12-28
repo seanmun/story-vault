@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
@@ -47,6 +48,7 @@ const bundle = await build({
     resolveDir: process.cwd(),
   },
   platform: "node",
+  external: ["sharp"],
   bundle: true,
   write: false,
   plugins: [
@@ -112,18 +114,29 @@ const truck = {
   image_prompt: withLooks("Parking lot", ["pickup"], guide),
 };
 assert.equal(examplesFor(truck, [a, b], cast, 2, false)[0].path, b.image_path);
-assert.equal(imageBrief(["Alex", "Narrator"], cast, []).refs.length, 1);
+assert.equal(imageBrief(["Alex", "Narrator"], cast).refs.length, 1);
 assert.equal(
-  imageBrief(
-    ["Narrator"],
-    [...cast, { name: "Other", aliases: ["Narrator"] }],
-    [],
-  ).refs.length,
+  imageBrief(["Narrator"], [...cast, { name: "Other", aliases: ["Narrator"] }])
+    .refs.length,
   0,
 );
 const db = {
   storage: {
     from: () => ({
+      download: async () => ({
+        data: new Blob([
+          await sharp({
+            create: {
+              width: 32,
+              height: 18,
+              channels: 3,
+              background: "#234423",
+            },
+          })
+            .png()
+            .toBuffer(),
+        ]),
+      }),
       createSignedUrl: async (path) => ({
         data: { signedUrl: "signed/" + path },
       }),
@@ -152,16 +165,17 @@ await generateSceneImage(db, opts);
 assert.equal(calls.length, 1);
 const { input, model } = calls[0];
 assert.equal(model, "black-forest-labs/flux-2-klein-9b");
-assert.deepEqual(input.images, [
-  "signed/owner/alex",
-  "signed/owner/sam",
-  "signed/" + a.image_path,
-]);
+assert.deepEqual(input.images, ["signed/owner/alex", "signed/owner/sam"]);
 assert.match(input.prompt, /Image 1: Face and identity of Narrator/);
 assert.match(input.prompt, /Image 2: Face and identity of Sam/);
 assert.match(input.prompt, /green parka/);
 assert.match(input.prompt, /silver rims/);
-assert.equal(input.seed, 456);
+assert.match(input.prompt, /palette colors.*#305030/);
+assert.notEqual(input.seed, 456);
+await generateSceneImage(db, { ...opts, scene: a, examples: [] });
+assert.notEqual(calls[1].input.seed, input.seed);
+await generateSceneImage(db, { ...opts, scene: { ...b, seed: input.seed } });
+assert.equal(calls[2].input.seed, input.seed);
 for (const path of [
   "other/photo",
   "owner/../other/photo",
@@ -172,7 +186,7 @@ for (const path of [
     /Reference unavailable/,
   );
 }
-assert.equal(calls.length, 1);
+assert.equal(calls.length, 3);
 console.log(
   "Continuity passed for shared outfits, ages, props, cast photos, remakes, isolation and model inputs",
 );
@@ -194,7 +208,6 @@ assert.equal(
   imageBrief(
     crowd.map((c) => c.name),
     crowd,
-    examples,
   ).refs.length,
   5,
 );

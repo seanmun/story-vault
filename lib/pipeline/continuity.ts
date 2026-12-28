@@ -113,11 +113,7 @@ export function examplesFor(
   }));
 }
 
-export function imageBrief(
-  labels: string[],
-  cast: CharacterRef[],
-  art: Example[],
-) {
+export function imageBrief(labels: string[], cast: CharacterRef[]) {
   const people = [
     ...new Set(
       labels
@@ -142,9 +138,6 @@ export function imageBrief(
     });
   }
   const primary = refs[0]?.path ?? null;
-  for (const item of art)
-    if (refs.length < 5 && !refs.some((r) => r.path === item.path))
-      refs.push(item);
   const instructions = [
     ...refs.map((r, i) => "Image " + (i + 1) + ": " + r.purpose),
     ...people
