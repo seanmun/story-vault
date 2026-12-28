@@ -209,7 +209,7 @@ function StoryReadingView({
       <nav aria-label="Story sections" className="flex flex-wrap gap-x-6 gap-y-3 underline underline-offset-4 mb-8 text-gold-dark">
         <a href="#memory">Read story</a>
         <a href="#people">Choose people</a>
-        <a href="#film">Review film</a>
+        <a href="#film">Pictures and film</a>
       </nav>
       <div id="people" className="scroll-mt-8" />
       <StoryCast key={story.id+castVersion}

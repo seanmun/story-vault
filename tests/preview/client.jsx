@@ -131,7 +131,7 @@ window.confirm = () =>
     "Run this simulated step? No paid services or external requests.",
   );
 createRoot(document.getElementById("root")).render(
-  <main className="px-6 py-8 max-w-3xl mx-auto">
+  <main className="tp-studio px-6 py-8 max-w-3xl mx-auto">
     <p className="label text-gold-dark">To Posterity · Isolated preview</p>
     <h1 className="my-6">A day on the lake</h1>
     <p className="lead mb-4">

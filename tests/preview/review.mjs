@@ -22,13 +22,11 @@ try {
   await p.goto("http://127.0.0.1:33729/");
   await p.getByRole("button", { name: "Choose photo" }).nth(1).click();
   const sample = await p.request.get("http://127.0.0.1:33729/day0.jpg");
-  await p
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "test.jpg",
-      mimeType: "image/jpeg",
-      buffer: await sample.body(),
-    });
+  await p.locator("input[type=file]").setInputFiles({
+    name: "test.jpg",
+    mimeType: "image/jpeg",
+    buffer: await sample.body(),
+  });
   await p.getByLabel("Age or time period", { exact: false }).fill("About 25");
   await button("Use for this story").click();
   await p.getByText("Chosen for this story · About 25").waitFor();
@@ -39,13 +37,36 @@ try {
     .waitFor({ state: "hidden" });
   await button("Plan my scenes").click();
   await button("Draw missing pictures").click();
+  await p.setViewportSize({ width: 320, height: 700 });
+  await p.evaluate(() =>
+    document.documentElement.style.setProperty("--user-body-size", "28px"),
+  );
+  assert(
+    await p.evaluate(
+      () =>
+        document.querySelector("#film").scrollWidth <=
+        document.querySelector("#film").clientWidth,
+    ),
+  );
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(() =>
+    document.documentElement.style.removeProperty("--user-body-size"),
+  );
   await button("Looks good").click();
   await p.getByText("1 of 3 approved").waitFor();
+  await p.getByText("Picture 2 of 3").waitFor();
+  await button("Back").click();
+  await button("Undo approval").click();
+  await p.getByText("0 of 3 approved").waitFor();
+  await button("Enlarge picture").click();
+  await p.keyboard.press("Escape");
+  await button("Looks good").click();
+  await button("Back").click();
   await button("Change picture").click();
   await p.locator("textarea").fill("Evening, please");
   await button("Draw this moment").click();
   await p.getByText("0 of 3 approved").waitFor();
-  assert(await button("Make my film with these pictures").isDisabled());
+  assert.equal(await button("Make my film with these pictures").count(), 0);
   for (let i = 0; i < 3; i++) {
     await button("Looks good").click();
     await p.getByText(i + 1 + " of 3 approved").waitFor();

@@ -1,6 +1,15 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Film, Loader2, RefreshCw } from "lucide-react";
+import {
+  Check,
+  Film,
+  Loader2,
+  RefreshCw,
+  ArrowLeft,
+  ArrowRight,
+  Expand,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { pendingFrames, timecode } from "@/lib/storyboard";
@@ -63,6 +72,14 @@ export function StoryVideo({
   const [show, setShow] = useState(false);
   const [edit, setEdit] = useState("");
   const [direction, setDirection] = useState("");
+  const [position, setPosition] = useState("");
+  const [loaded, setLoaded] = useState("");
+  const [broken, setBroken] = useState("");
+  const zoom = useRef<HTMLDialogElement>(null);
+  const anchor = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const landed = useRef(false);
+  const focusPicture = useRef(false);
   const sequence = useRef<symbol | null>(null);
   const previous = useRef<string | undefined>(undefined);
   const load = useCallback(async () => {
@@ -145,6 +162,15 @@ export function StoryVideo({
       });
       const result = await res.json();
       if (!res.ok) throw Error(result.error || "Please try again.");
+      if (action === "approve" && scene) {
+        const index = scenes.findIndex((s) => s.id === scene.id);
+        const next = [
+          ...scenes.slice(index + 1),
+          ...scenes.slice(0, index),
+        ].find((s) => !s.image_path || s.approved_path !== s.image_path);
+        setPosition(next?.id ?? scene.id);
+        focusPicture.current = true;
+      } else if (scene) setPosition(scene.id);
       setEdit("");
       setDirection("");
       select("");
@@ -169,15 +195,50 @@ export function StoryVideo({
   );
   const review =
     show || latest?.status === "review" || latest?.status === "failed" || !film;
+  const index = Math.max(
+    0,
+    scenes.findIndex((s) => s.id === (position || pending[0]?.id)),
+  );
+  const scene = scenes[index];
+  const path = scene?.image_path;
+  const url = path && board?.urls[path];
+  const approved =
+    !!path && scene.approved_path === path && scene.status === "done";
+  const complete = canAssemble(scenes);
+  const editing = !!edit && edit === scene?.id;
+  function move(i: number) {
+    if (!scenes[i]) return;
+    focusPicture.current = true;
+    setPosition(scenes[i].id);
+    setEdit("");
+    setDirection("");
+  }
+  useEffect(() => {
+    if (!board) return;
+    if (!landed.current) {
+      landed.current = true;
+      if (location.hash === "#film") anchor.current?.scrollIntoView();
+    }
+    if (focusPicture.current && !saving && heading.current) {
+      focusPicture.current = false;
+      heading.current.focus({ preventScroll: true });
+      heading.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [board, index, saving]);
   return (
     <section
+      ref={anchor}
       id="film"
       className="my-10 space-y-5 border-y border-border py-7"
       aria-label="Your story film"
     >
       <div className="flex items-center gap-3">
         <Film aria-hidden className="text-gold-dark" />
-        <h2>Your story film</h2>
+        <h2>
+          {review && scenes.length && !running
+            ? "Choose your pictures"
+            : "Your story film"}
+        </h2>
       </div>
       {error && (
         <div role="alert">
@@ -188,45 +249,6 @@ export function StoryVideo({
         </div>
       )}
       {!board && !error && <p role="status">Finding your film…</p>}
-      {film?.video_path && (
-        <div className="space-y-3">
-          {ready.length > 1 && (
-            <label>
-              Finished films{" "}
-              <select
-                className="rounded-md border p-2 bg-background"
-                value={film.id}
-                onChange={(e) => select(e.target.value)}
-              >
-                {ready.map((f, i) => (
-                  <option key={f.id} value={f.id}>
-                    Film {ready.length - i} ·{" "}
-                    {new Date(f.created_at).toLocaleDateString()}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {board?.urls[film.video_path] ? (
-            <video
-              key={film.id}
-              controls
-              src={board.urls[film.video_path]}
-              className="w-full rounded-lg"
-              preload="metadata"
-            />
-          ) : (
-            <Button variant="outline" onClick={load}>
-              Reload film
-            </Button>
-          )}
-          {!review && !running && (
-            <Button size="lg" variant="outline" onClick={() => setShow(true)}>
-              Review pictures or make changes
-            </Button>
-          )}
-        </div>
-      )}
       {running && (
         <div role="status" className="flex gap-3">
           <Loader2 className="animate-spin" />
@@ -270,129 +292,189 @@ export function StoryVideo({
             </>
           ) : (
             <>
-              <div className="space-y-2">
-                <h3>Review the pictures</h3>
-                <p>
-                  Look through each moment. Choose the pictures you like or tell
-                  us what to change. Your original voice stays the same.
-                </p>
+              <div className="tp-review">
+                <div className="tp-count" role="status">
+                  <strong>
+                    Picture {index + 1} of {scenes.length}
+                  </strong>
+                  <span>
+                    {scenes.length - pending.length} of {scenes.length} approved
+                  </span>
+                </div>
                 <progress
-                  className="w-full h-2 rounded-full overflow-hidden [&::-webkit-progress-value]:bg-primary [&::-webkit-progress-bar]:bg-muted"
                   max={scenes.length}
                   value={scenes.length - pending.length}
                   aria-label="Pictures approved"
                 />
-                <p>
-                  {scenes.length - pending.length} of {scenes.length} approved
-                </p>
-              </div>
-              {done < scenes.length && (
-                <Button size="lg" onClick={() => send("illustrate")}>
-                  Draw missing pictures
-                </Button>
-              )}
-              {scenes.map((s, i) => {
-                const path = s.image_path,
-                  url = path && board.urls[path],
-                  ok =
-                    !!path && s.approved_path === path && s.status === "done";
-                return (
-                  <article
-                    key={s.id}
-                    className="rounded-xl border border-border bg-card overflow-hidden"
-                  >
-                    {/* Private signed URLs are short lived and bypass the shared image cache. */}
-                    {url && (
-                      // eslint-disable-next-line @next/next/no-img-element
+                <h3 ref={heading} tabIndex={-1}>
+                  {scene.setting || "Picture " + (index + 1)}
+                </h3>
+                {url && broken !== url ? (
+                  <>
+                    <button
+                      className="tp-enlarge"
+                      aria-label="Enlarge picture"
+                      onClick={() => zoom.current?.showModal()}
+                    >
+                      {/* Signed private images must bypass the shared cache. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        alt={s.setting || "Picture " + (i + 1)}
-                        className="aspect-video w-full object-contain bg-muted"
+                        key={url}
                         src={url}
+                        alt={scene.setting || "Story illustration"}
+                        onLoad={() => setLoaded(url)}
+                        onError={() => setBroken(url)}
                       />
-                    )}
-                    <div className="p-5 space-y-3">
-                      <p className="label text-gold-dark">
-                        Moment {i + 1} · {timecode(s.start_ms / 1000)} –{" "}
-                        {timecode(s.end_ms / 1000)}
-                      </p>
-                      <h3>{s.setting || "Scene " + (i + 1)}</h3>
-                      {!!s.characters_present?.length && (
-                        <p className="text-muted-foreground">
-                          {s.characters_present.join(", ")}
+                      <span>
+                        <Expand size={20} />
+                        Enlarge
+                      </span>
+                    </button>
+                    <dialog
+                      ref={zoom}
+                      aria-label="Enlarged picture"
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget) zoom.current?.close();
+                      }}
+                    >
+                      <Button onClick={() => zoom.current?.close()}>
+                        <X /> Close
+                      </Button>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={scene.setting || "Story illustration"}
+                      />
+                    </dialog>
+                  </>
+                ) : path ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setBroken("");
+                      void load();
+                    }}
+                  >
+                    Reload picture
+                  </Button>
+                ) : (
+                  <p>No picture yet for this part of your story.</p>
+                )}
+                {editing ? (
+                  <div className="space-y-4">
+                    <label>
+                      What would you like to change?
+                      <textarea
+                        autoFocus
+                        rows={3}
+                        maxLength={500}
+                        value={direction}
+                        onChange={(e) => setDirection(e.target.value)}
+                        placeholder="For example, the truck was blue."
+                      />
+                    </label>
+                    <p>
+                      Drawing a new picture may cost money. Your other pictures
+                      stay the same.
+                    </p>
+                    <div className="tp-choices">
+                      <Button onClick={() => send("redraw", scene)}>
+                        <RefreshCw />
+                        Draw this moment
+                      </Button>
+                      <Button variant="outline" onClick={() => setEdit("")}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {complete ? (
+                      <div className="tp-finish" role="status">
+                        <p>
+                          All pictures approved. Your film will use your
+                          original voice.
                         </p>
-                      )}
-                      {s.direction && <p>“{s.direction}”</p>}
-                      {path && !url && (
-                        <Button variant="outline" onClick={load}>
-                          Reload picture
-                        </Button>
-                      )}
-                      <div className="flex flex-wrap gap-3 items-center">
-                        {ok ? (
-                          <>
-                            <span className="flex items-center gap-2">
-                              <Check />
-                              Approved
-                            </span>
-                            <Button
-                              variant="outline"
-                              onClick={() => send("undo", s)}
-                            >
-                              Undo
-                            </Button>
-                          </>
-                        ) : url && s.status === "done" ? (
-                          <Button size="lg" onClick={() => send("approve", s)}>
-                            Looks good
-                          </Button>
-                        ) : null}
-                        <Button
-                          variant="outline"
-                          size="lg"
-                          onClick={() => {
-                            setEdit(edit === s.id ? "" : s.id);
-                            setDirection(s.direction ?? "");
-                          }}
-                        >
-                          {edit === s.id
-                            ? "Cancel"
-                            : url
-                              ? "Change picture"
-                              : "Draw this picture"}
+                        <Button onClick={() => send("assemble")}>
+                          Make my film with these pictures
                         </Button>
                       </div>
-                      {edit === s.id && (
-                        <div className="space-y-3">
-                          <label className="block">
-                            What should we show? (optional)
-                            <textarea
-                              className="mt-2 w-full bg-background rounded-lg border p-3"
-                              maxLength={500}
-                              value={direction}
-                              onChange={(e) => setDirection(e.target.value)}
-                              placeholder="The car was blue and it was snowing."
-                            />
-                          </label>
-                          <Button size="lg" onClick={() => send("redraw", s)}>
-                            <RefreshCw /> Draw this moment
-                          </Button>
-                        </div>
-                      )}
+                    ) : (
+                      approved &&
+                      pending.length > 0 && (
+                        <Button
+                          onClick={() =>
+                            move(
+                              scenes.findIndex((s) => s.id === pending[0].id),
+                            )
+                          }
+                        >
+                          Continue review
+                        </Button>
+                      )
+                    )}
+                    <div className="tp-choices">
+                      {approved ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => send("undo", scene)}
+                        >
+                          Undo approval
+                        </Button>
+                      ) : url && broken !== url && scene.status === "done" ? (
+                        <Button
+                          disabled={loaded !== url}
+                          onClick={() => send("approve", scene)}
+                        >
+                          <Check />
+                          Looks good
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setEdit(scene.id);
+                          setDirection(scene.direction ?? "");
+                        }}
+                      >
+                        {path ? "Change picture" : "Draw this picture"}
+                      </Button>
                     </div>
-                  </article>
-                );
-              })}
-              <Button
-                size="lg"
-                disabled={!canAssemble(scenes)}
-                onClick={() => send("assemble")}
-              >
-                Make my film with these pictures
-              </Button>
-              {!canAssemble(scenes) && (
-                <p>Approve each picture to finish your film.</p>
-              )}
-              {film && (
+                    <p role="status">
+                      {approved
+                        ? "Saved. You can change your mind later."
+                        : path
+                          ? "Choose “Looks good” to save and move on."
+                          : "You can draw one picture or all the missing ones."}
+                    </p>
+                    <div className="tp-turn">
+                      <Button
+                        variant="outline"
+                        disabled={!index}
+                        onClick={() => move(index - 1)}
+                      >
+                        <ArrowLeft />
+                        Back
+                      </Button>
+                      <span>{timecode(scene.start_ms / 1000)}</span>
+                      <Button
+                        variant="outline"
+                        disabled={index === scenes.length - 1}
+                        onClick={() => move(index + 1)}
+                      >
+                        Next
+                        <ArrowRight />
+                      </Button>
+                    </div>
+                    {done < scenes.length && (
+                      <Button onClick={() => send("illustrate")}>
+                        Draw missing pictures
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+              {film && !editing && (
                 <details>
                   <summary className="cursor-pointer">More options</summary>
                   <Button
@@ -409,6 +491,46 @@ export function StoryVideo({
         </fieldset>
       )}
       {saving && <p role="status">Saving…</p>}
+      {film?.video_path && (
+        <div className="space-y-3">
+          {review && <h3>Finished films</h3>}
+          {ready.length > 1 && (
+            <label>
+              Finished films{" "}
+              <select
+                className="rounded-md border p-2 bg-background"
+                value={film.id}
+                onChange={(e) => select(e.target.value)}
+              >
+                {ready.map((f, i) => (
+                  <option key={f.id} value={f.id}>
+                    Film {ready.length - i} ·{" "}
+                    {new Date(f.created_at).toLocaleDateString()}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {board?.urls[film.video_path] ? (
+            <video
+              key={film.id}
+              controls
+              src={board.urls[film.video_path]}
+              className="w-full rounded-lg"
+              preload="metadata"
+            />
+          ) : (
+            <Button variant="outline" onClick={load}>
+              Reload film
+            </Button>
+          )}
+          {!review && !running && (
+            <Button size="lg" variant="outline" onClick={() => setShow(true)}>
+              Review pictures or make changes
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

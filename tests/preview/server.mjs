@@ -15,7 +15,10 @@ import frame from "./frames.mjs";
     fs.readFileSync("app/globals.css", "utf8"),
     { from: path.resolve("app/globals.css") },
   );
-  files.set("/style.css", ["text/css", css.css]);
+  files.set("/style.css", [
+    "text/css",
+    css.css + fs.readFileSync("app/studio.css", "utf8"),
+  ]);
   const client = path.resolve("tests/preview/client.jsx");
   const out = await build({
     entryPoints: [client],
