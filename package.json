@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:film": "node --test tests/integration/film.mjs && node tests/integration/film-worker.mjs && node tests/integration/film-database.mjs && node tests/integration/appearances.mjs && node tests/preview/review.mjs",
+    "test:film": "node --test tests/integration/film.mjs && node tests/integration/film-worker.mjs && node tests/integration/continuity.mjs && node tests/integration/film-database.mjs && node tests/integration/appearances.mjs && node tests/preview/review.mjs",
     "preview:film": "node tests/preview/server.mjs"
   },
   "dependencies": {

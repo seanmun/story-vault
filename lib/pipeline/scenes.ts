@@ -1,3 +1,4 @@
+import {withLooks, type Look} from "./continuity";
 import { newPeople } from "../characters";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../supabase/types";
@@ -16,8 +17,14 @@ Scene rules:
 - start_word_index of scene 0 is 0; each scene starts where the previous ends; the last scene ends at the final word.
 - Cut at natural sentence boundaries whenever possible.
 
+Before writing scenes, create a shared visual guide for this story:
+- Define each recurring person once per period. Include their story name, age, hair, build, exact clothing, footwear and colors. Keep the same look ID unless the story actually changes age or outfit.
+- Give repeated vehicles, objects and locations their own IDs with consistent shape, color, period and distinctive details. Respect facts from the recording. Make minimal consistent choices for unspecified details.
+- Each scene must list only the IDs visible in that shot. Include every visible character using exactly the same names as the cast list. Use Narrator for the speaker. Describe the action and camera angle using those names. Do not restate or vary the fixed details.
+- IDs use short lowercase words joined with underscores. Never include the example IDs unless appropriate.
 Return ONLY a JSON object:
 {
+  "looks": [{"id":"narrator_teen","description":"Narrator at 15, short brown hair, forest green parka and grey gloves"}],
   "characters": [{"name": "...", "role": "...", "physical_description_in_text": "quote or null"}],
   "scenes": [
     {
@@ -25,8 +32,9 @@ Return ONLY a JSON object:
       "start_word_index": 0,
       "setting": "concrete visual setting",
       "beat": "one of: arrival, buildup, turn, climax, aftermath, reflection",
-      "characters_present": ["narrator"],
-      "image_prompt": "one-sentence visual description for an illustrator, no proper names"
+      "characters_present": ["Narrator"],
+      "look_ids": ["narrator_teen"],
+      "image_prompt": "one-sentence visual description for an illustrator, identify each visible person by cast name"
     }
   ]
 }`;
@@ -74,6 +82,7 @@ export async function analyzeScenes(
   const match = result.text.match(/\{[\s\S]*\}/);
   if (!match) throw new Error("Scene analysis returned no JSON");
   const parsed = JSON.parse(match[0]) as {
+    looks?: Look[];
     characters?: { name?: string; role?: string }[];
     scenes?: {
       index?: number;
@@ -82,6 +91,7 @@ export async function analyzeScenes(
       beat?: string;
       characters_present?: string[];
       image_prompt?: string;
+      look_ids?: string[];
     }[];
   };
   if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
@@ -113,7 +123,7 @@ export async function analyzeScenes(
       charactersPresent: Array.isArray(ordered[i].characters_present)
         ? ordered[i].characters_present!.filter((c): c is string => typeof c === "string")
         : [],
-      imagePrompt: ordered[i].image_prompt ?? ordered[i].setting ?? "",
+      imagePrompt: withLooks(ordered[i].image_prompt ?? ordered[i].setting ?? "", ordered[i].look_ids, parsed.looks),
     });
   }
   if (scenes.length === 0) throw new Error("All scenes collapsed during normalization");

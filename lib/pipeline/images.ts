@@ -1,4 +1,4 @@
-import { findPerson } from "../characters";
+import { imageBrief, type Example } from "./continuity";
 import Replicate from "replicate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../supabase/types";
@@ -10,8 +10,8 @@ const STYLE =
   "palette, soft golden light, children's-book quality, no text or lettering " +
   "anywhere in the image";
 
-const IDENTITY_MODEL = "black-forest-labs/flux-kontext-pro";
-const SCENE_MODEL = "black-forest-labs/flux-dev";
+// One model for every shot, including those without photographed people.
+const MODEL = "black-forest-labs/flux-2-klein-9b";
 
 interface SceneRow {
   id: string;
@@ -36,7 +36,9 @@ async function outputToBuffer(output: unknown): Promise<Buffer> {
     return Buffer.from(await blob.arrayBuffer());
   }
   if (typeof first === "string") {
-    const res = await fetch(first, { headers: { "User-Agent": "storyvault/1.0" } });
+    const res = await fetch(first, {
+      headers: { "User-Agent": "storyvault/1.0" },
+    });
     if (!res.ok) throw new Error(`Image download failed: ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   }
@@ -46,7 +48,7 @@ async function outputToBuffer(output: unknown): Promise<Buffer> {
 async function runWithBackoff(
   replicate: Replicate,
   model: `${string}/${string}`,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
 ): Promise<Buffer> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -72,41 +74,6 @@ export interface CharacterRef {
   physical_description: string | null;
 }
 
-/** Fold saved character descriptions into the illustrator prompt so people
- * without photos still look like themselves, story after story. */
-function describePresent(present: string[], roster: CharacterRef[]): string {
-  const bits: string[] = [];
-  for (const name of present) {
-    const c = findPerson(roster, name);
-    if (c?.physical_description && bits.length < 2) bits.push(`${c.name} looks like: ${c.physical_description}`);
-  }
-  return bits.length ? ` ${bits.join(". ")}.` : "";
-}
-
-/** Match a scene's present characters against the user's character roster.
- * Returns the first present character that has a reference photo — narrator
- * outranks the rest. (Kontext takes one input image, so multi-reference
- * scenes anchor on that one identity.) */
-function matchReference(
-  present: string[],
-  roster: CharacterRef[]
-): CharacterRef | null {
-  const ordered = [
-    ...present.filter((p) => /narrator/i.test(p)),
-    ...present.filter((p) => !/narrator/i.test(p)),
-  ];
-  for (const name of ordered) {
-    const hit = findPerson(roster, name);
-    if (hit?.reference_image_path) return hit;
-  }
-  return null;
-}
-
-/**
- * Generate one scene image and store it. Identity-anchored (Kontext + the
- * matched character's reference photo) when someone with a photo is in
- * frame; plain illustrated text-to-image otherwise. Idempotent per status.
- */
 export async function generateSceneImage(
   supabase: SupabaseClient<Database>,
   opts: {
@@ -114,64 +81,82 @@ export async function generateSceneImage(
     storyId: string;
     userId: string;
     characters: CharacterRef[];
+    examples: Example[];
     fallbackSeed: number;
     version: number;
     direction?: string | null;
-  }
+  },
 ): Promise<string> {
   const { scene, storyId, userId, characters, fallbackSeed } = opts;
   const replicate = replicateClient();
-  const matched = matchReference(scene.characters_present, characters);
-  // A re-rolled scene carries its own fresh seed; otherwise derive stably.
-  const seed = scene.seed ?? (matched?.locked_seed ?? fallbackSeed) + scene.index;
-  const scenePrompt =
-    (scene.image_prompt || scene.setting || "a quiet moment") +
-    describePresent(scene.characters_present, characters) + (opts.direction ? " Storyteller’s correction: "+opts.direction : "");
-  const referenceImagePath = matched?.reference_image_path ?? null;
-  const narratorInFrame = !!referenceImagePath;
-
-  await supabase
+  const {
+    refs,
+    primary: referenceImagePath,
+    instructions,
+  } = imageBrief(scene.characters_present, characters, opts.examples);
+  const seed = scene.seed ?? fallbackSeed;
+  const bucket = supabase.storage.from("recordings");
+  const images = await Promise.all(
+    refs.map(async (ref) => {
+      const parts = ref.path.split("/");
+      if (
+        parts[0] !== userId ||
+        parts.length < 2 ||
+        parts.some((p) => !p || p === "." || p === ".." || /[\\%?#]/.test(p))
+      )
+        throw Error("Reference unavailable");
+      const { data, error } = await bucket.createSignedUrl(ref.path, 3600);
+      if (error || !data?.signedUrl) throw Error("Reference unavailable");
+      return data.signedUrl;
+    }),
+  );
+  const prompt = [
+    "Paint one new cinematic illustration. No panels or captions. Keep identities distinct. Use only the characters and objects in this shot. Change the pose and framing to fit the action.",
+    instructions,
+    scene.image_prompt || scene.setting || "a quiet moment",
+    "Keep the same age, face, body proportions, clothing, colors and recurring objects for matching looks. Never print the look IDs.",
+    opts.direction
+      ? "Storyteller correction for this shot takes priority: " + opts.direction
+      : "",
+    STYLE,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { error: starting } = await supabase
     .from("story_scenes")
     .update({ status: "generating", seed })
-    .eq("id", scene.id);
-
-  let buffer: Buffer;
-  if (narratorInFrame) {
-    if (!referenceImagePath.startsWith(userId + "/")) throw new Error("Reference unavailable");
-    const { data: signed, error: signError } = await supabase.storage
-      .from("recordings")
-      .createSignedUrl(referenceImagePath!, 3600);
-    if (signError || !signed) {
-      throw new Error("Could not sign reference image: " + signError?.message);
-    }
-    buffer = await runWithBackoff(replicate, IDENTITY_MODEL, {
-      prompt: `Transform this into: ${scenePrompt}. Keep the reference person's face and identity clearly recognizable. ${STYLE}`,
-      input_image: signed.signedUrl,
-      aspect_ratio: "16:9",
-      output_format: "jpg",
-      seed,
-    });
-  } else {
-    buffer = await runWithBackoff(replicate, SCENE_MODEL, {
-      prompt: `${scenePrompt}. ${STYLE}`,
-      aspect_ratio: "16:9",
-      output_format: "jpg",
-      output_quality: 90,
-      num_outputs: 1,
-      seed,
-    });
-  }
+    .eq("id", scene.id)
+    .eq("story_id", storyId);
+  if (starting) throw starting;
+  const buffer = await runWithBackoff(replicate, MODEL, {
+    prompt,
+    images,
+    seed,
+    aspect_ratio: "16:9",
+    output_format: "jpg",
+    megapixels: "1",
+    output_quality: 95,
+  });
 
   const imagePath = `${userId}/scenes/${storyId}/v${opts.version}/${scene.index}.jpg`;
   const { error: uploadError } = await supabase.storage
     .from("recordings")
     .upload(imagePath, buffer, { contentType: "image/jpeg", upsert: true });
-  if (uploadError) throw new Error("Scene image upload failed: " + uploadError.message);
+  if (uploadError)
+    throw new Error("Scene image upload failed: " + uploadError.message);
 
   const { error: rowError } = await supabase
     .from("story_scenes")
-    .update({ image_path: imagePath, status: "done", approved_path:null, direction:opts.direction||null, seed, reference_path:referenceImagePath })
-    .eq("id", scene.id);
+    .update({
+      image_path: imagePath,
+      status: "done",
+      approved_path: null,
+      direction: opts.direction || null,
+      seed,
+      reference_path: referenceImagePath,
+    })
+    .eq("id", scene.id)
+    .eq("story_id", storyId);
   if (rowError) throw new Error("Scene row update failed: " + rowError.message);
 
   return imagePath;
