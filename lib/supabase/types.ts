@@ -6,9 +6,23 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+type Appearance = {
+  story_id: string;
+  character_id: string;
+  image_path: string | null;
+  era: string | null;
+};
+type AppearanceRow = Appearance & { user_id: string; revision: number };
+
 export type Database = {
   public: {
     Tables: {
+      story_appearances: {
+        Row: AppearanceRow & { created_at: string };
+        Insert: Appearance;
+        Update: never;
+        Relationships: [];
+      };
       profiles: {
         Row: {
           id: string;
@@ -357,6 +371,9 @@ export type Database = {
       };
       story_scenes: {
         Row: {
+          approved_path: string | null;
+          reference_path: string | null;
+          direction: string | null;
           id: string;
           story_id: string;
           index: number;
@@ -373,6 +390,9 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          approved_path?: string | null;
+          reference_path?: string | null;
+          direction?: string | null;
           id?: string;
           story_id: string;
           index: number;
@@ -389,6 +409,9 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          approved_path?: string | null;
+          reference_path?: string | null;
+          direction?: string | null;
           id?: string;
           story_id?: string;
           index?: number;
@@ -415,6 +438,9 @@ export type Database = {
       };
       story_videos: {
         Row: {
+          stage: string;
+          cast_snapshot: Json;
+          frame_manifest: Json;
           id: string;
           story_id: string;
           video_path: string | null;
@@ -422,11 +448,14 @@ export type Database = {
           watermark_variant: string | null;
           duration_ms: number | null;
           render_version: number;
-          status: "rendering" | "ready" | "failed";
+          status: "rendering" | "ready" | "failed" | "review";
           created_at: string;
           updated_at: string;
         };
         Insert: {
+          stage?: string;
+          cast_snapshot?: Json;
+          frame_manifest?: Json;
           id?: string;
           story_id: string;
           video_path?: string | null;
@@ -434,11 +463,14 @@ export type Database = {
           watermark_variant?: string | null;
           duration_ms?: number | null;
           render_version?: number;
-          status?: "rendering" | "ready" | "failed";
+          status?: "rendering" | "ready" | "failed" | "review";
           created_at?: string;
           updated_at?: string;
         };
         Update: {
+          stage?: string;
+          cast_snapshot?: Json;
+          frame_manifest?: Json;
           id?: string;
           story_id?: string;
           video_path?: string | null;
@@ -446,7 +478,7 @@ export type Database = {
           watermark_variant?: string | null;
           duration_ms?: number | null;
           render_version?: number;
-          status?: "rendering" | "ready" | "failed";
+          status?: "rendering" | "ready" | "failed" | "review";
           created_at?: string;
           updated_at?: string;
         };
@@ -638,7 +670,7 @@ export type Database = {
         ];
       };
     };
-    Views: Record<string, never>;
+    Views: { current_story_appearances: { Row: AppearanceRow; Relationships: [] } };
     Functions: Record<string, never>;
     Enums: {
       subscription_tier: "free" | "storyteller" | "family_legacy" | "legacy_forever";

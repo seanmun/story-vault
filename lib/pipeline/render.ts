@@ -75,6 +75,7 @@ export async function renderStoryVideo(
   supabase: SupabaseClient<Database>,
   opts: {
     storyId: string;
+    version: number;
     userId: string;
     title: string;
     era: string | null;
@@ -183,7 +184,7 @@ export async function renderStoryVideo(
       finalFile,
     ]);
 
-    const videoPath = `${userId}/videos/${storyId}.mp4`;
+    const videoPath = `${userId}/videos/${storyId}/v${opts.version}.mp4`;
     const { readFile } = await import("node:fs/promises");
     const finalBuffer = await readFile(finalFile);
     const { error: uploadError } = await supabase.storage

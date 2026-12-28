@@ -135,7 +135,7 @@ export default function CharactersPage() {
       .update({ reference_image_path: photo.image_path })
       .eq("id", character.id);
     if (error) toast.error("Could not switch photo");
-    else toast.success(`${character.name}: films will use this photo`);
+    else toast.success(`${character.name}: default photo updated`);
     void load();
   }
 
@@ -180,9 +180,7 @@ export default function CharactersPage() {
       <p className="label text-gold-dark mb-3">The Cast</p>
       <h1 className="mb-2">Characters</h1>
       <p className="text-muted-foreground mb-10 max-w-prose">
-        The people in your stories. Add a photo and your story films will draw
-        them true to life — without one, they appear as the illustrator
-        imagines them.
+        Set a default photo for each person. A photo chosen for a particular story takes priority, even if you change the default here.
       </p>
 
       <div className="space-y-4 mb-12">
@@ -232,7 +230,7 @@ export default function CharactersPage() {
                           </button>
                           {active && (
                             <span className="absolute left-1 top-1 rounded bg-gold-dark/90 px-1.5 text-xs text-white">
-                              in films
+                              Default
                             </span>
                           )}
                           <button

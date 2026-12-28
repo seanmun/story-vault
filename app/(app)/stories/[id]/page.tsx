@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -127,6 +127,8 @@ function StoryReadingView({
   recording: Recording | null;
   onBack: () => void;
 }) {
+  const [castVersion, refreshCast] = useState(0);
+  const onPlanned = useCallback(() => refreshCast(n=>n+1),[]);
   const [showTranscription, setShowTranscription] = useState(false);
   const [audioGenerating, setAudioGenerating] = useState(false);
   const [audioPath, setAudioPath] = useState(story.podcast_audio_path);
@@ -203,11 +205,26 @@ function StoryReadingView({
         <span className="section-ornament-dot" />
       </div>
 
-      {/* Story film */}
-      <StoryVideo storyId={story.id} />
+      {/* Characters — interactive cast matched to the account-level roster */}
+      <nav aria-label="Story sections" className="flex flex-wrap gap-x-6 gap-y-3 underline underline-offset-4 mb-8 text-gold-dark">
+        <a href="#memory">Read story</a>
+        <a href="#people">Choose people</a>
+        <a href="#film">Review film</a>
+      </nav>
+      <div id="people" className="scroll-mt-8" />
+      <StoryCast key={story.id+castVersion}
+        storyId={story.id}
+        metadataCharacters={
+          Array.isArray(story.characters)
+            ? (story.characters as { name: string; relationship?: string }[])
+            : []
+        }
+      />
 
       {/* Character enrichment questions */}
-      <QuestionCards storyId={story.id} />
+      <QuestionCards key={castVersion} storyId={story.id} />
+
+      <StoryVideo key={story.id} storyId={story.id} onPlanned={onPlanned} />
 
       {/* Audio player / generate button */}
       <div className="mb-10 rounded-lg border border-border bg-card p-5">
@@ -340,7 +357,7 @@ function StoryReadingView({
       </div>
 
       {/* Story content */}
-      <div className="prose-custom space-y-5">
+      <div id="memory" className="prose-custom space-y-5">
         {(() => {
           const lines = story.written_content
             .split("\n")
@@ -370,16 +387,6 @@ function StoryReadingView({
           });
         })()}
       </div>
-
-      {/* Characters — interactive cast matched to the account-level roster */}
-      <StoryCast
-        storyId={story.id}
-        metadataCharacters={
-          Array.isArray(story.characters)
-            ? (story.characters as { name: string; relationship?: string }[])
-            : []
-        }
-      />
 
       {/* Original Transcription */}
       {recording?.transcription && (

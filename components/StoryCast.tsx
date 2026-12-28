@@ -2,34 +2,45 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  chooseReference,
+  findPerson,
+  matchingPeople,
+  nameKey,
+} from "@/lib/characters";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Users, Upload, Loader2, Check } from "lucide-react";
+import { Users } from "lucide-react";
 import { toast } from "sonner";
 
-interface RosterCharacter {
+type Person = {
   id: string;
   name: string;
-  aliases: string[];
-  role: string | null;
+  aliases: string[] | null;
   physical_description: string | null;
   reference_image_path: string | null;
-  thumbUrl?: string | null;
-}
+};
 
-interface CastEntry {
-  storyName: string; // as this story refers to them ("my dad", "Jason")
-  matched: RosterCharacter | null;
-}
+type Photo = {
+  id: string;
+  characterId: string;
+  path: string;
+  url: string;
+  era: string | null;
+};
+type Pin = {
+  character_id: string;
+  image_path: string | null;
+  era: string | null;
+};
+type Cast = {
+  canPin: boolean;
+  pins: Pin[];
+  people: Person[];
+  names: string[];
+  photos: Photo[];
+};
 
-function newPhotoPath(userId: string, characterId: string, ext: string): string {
-  return `${userId}/characters/${characterId}/${Date.now()}.${ext}`;
-}
-
-/** The people in THIS story, matched against the account-level cast.
- * Photos and descriptions edit the shared character, so every story
- * benefits; unmatched names get confirmed against existing characters
- * (saved as an alias) or created fresh. */
 export function StoryCast({
   storyId,
   metadataCharacters,
@@ -37,251 +48,476 @@ export function StoryCast({
   storyId: string;
   metadataCharacters: { name: string; relationship?: string }[];
 }) {
-  const supabase = useRef(createClient()).current;
-  const [entries, setEntries] = useState<CastEntry[]>([]);
-  const [roster, setRoster] = useState<RosterCharacter[]>([]);
-  const [busyName, setBusyName] = useState<string | null>(null);
-  const [changed, setChanged] = useState(false);
-
-  const norm = (s: string) => s.trim().toLowerCase();
+  const db = useRef(createClient()).current;
+  const [cast, setCast] = useState<Cast | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState("");
+  const [era, setEra] = useState("");
+  const [choice, setChoice] = useState("");
+  const [link, setLink] = useState("");
+  const request = useRef(0);
 
   const load = useCallback(async () => {
-    const { data: rosterRows } = await supabase
-      .from("characters")
-      .select("id, name, aliases, role, physical_description, reference_image_path")
-      .order("name");
-    const cast: RosterCharacter[] = rosterRows ?? [];
-    await Promise.all(
-      cast.map(async (c) => {
-        if (c.reference_image_path) {
-          const { data: s } = await supabase.storage
-            .from("recordings")
-            .createSignedUrl(c.reference_image_path, 3600);
-          c.thumbUrl = s?.signedUrl ?? null;
+    const version = ++request.current;
+    try {
+      const [roster, scenes, pins] = await Promise.all([
+        db
+          .from("characters")
+          .select("id,name,aliases,physical_description,reference_image_path")
+          .order("name"),
+        db
+          .from("story_scenes")
+          .select("characters_present")
+          .eq("story_id", storyId),
+        db
+          .from("current_story_appearances")
+          .select("character_id,image_path,era")
+          .eq("story_id", storyId),
+      ]);
+      // During rollout older Supabase projects may not have migration 00009 yet.
+      if (pins.error && pins.error.code !== "PGRST205") throw pins.error;
+      const selections = pins.data ?? [];
+      if (roster.error || scenes.error) throw new Error();
+      const labels = new Map([["narrator", "Narrator"]]);
+      for (const name of [
+        ...metadataCharacters.map((c) => c?.name),
+        ...scenes.data.flatMap((s) => s.characters_present ?? []),
+      ]) {
+        if (typeof name !== "string") continue;
+        const key = nameKey(name);
+        if (key && !labels.has(key)) labels.set(key, name.trim());
+      }
+      const names = [...labels.values()];
+      const ids = new Set(
+        names
+          .map((name) => findPerson(roster.data, name)?.id)
+          .filter((id): id is string => !!id),
+      );
+      const photos: Photo[] = [];
+      if (ids.size) {
+        const { data, error } = await db
+          .from("character_photos")
+          .select("id,character_id,image_path,era_label")
+          .in("character_id", [...ids])
+          .order("created_at");
+        if (error) throw error;
+        const candidates = data.map((p) => ({
+          id: p.id,
+          characterId: p.character_id,
+          path: p.image_path,
+          era: p.era_label,
+        }));
+        for (const person of roster.data) {
+          const path =
+            selections.find((p) => p.character_id === person.id)?.image_path ??
+            person.reference_image_path;
+          if (
+            ids.has(person.id) &&
+            path &&
+            !candidates.some(
+              (c) => c.characterId === person.id && c.path === path,
+            )
+          ) {
+            candidates.push({
+              id: person.id,
+              characterId: person.id,
+              path,
+              era: null,
+            });
+          }
         }
-      })
-    );
-
-    // Names as this story uses them: scene analysis first, metadata fallback.
-    const { data: scenes } = await supabase
-      .from("story_scenes")
-      .select("characters_present")
-      .eq("story_id", storyId);
-    const names = new Set<string>();
-    for (const s of scenes ?? []) {
-      for (const n of s.characters_present ?? []) names.add(n.trim());
+        if (candidates.length) {
+          const signed = await db.storage.from("recordings").createSignedUrls(
+            candidates.map((c) => c.path),
+            3600,
+          );
+          if (signed.error) throw signed.error;
+          candidates.forEach((c, i) =>
+            photos.push({ ...c, url: signed.data[i]?.signedUrl ?? "" }),
+          );
+        }
+      }
+      if (version === request.current) {
+        setCast({
+          canPin: !pins.error,
+          pins: selections,
+          people: roster.data,
+          names,
+          photos,
+        });
+        setError("");
+      }
+    } catch {
+      if (version === request.current)
+        setError("We couldn’t load the people in this story.");
     }
-    if (names.size === 0) {
-      for (const c of metadataCharacters) names.add(c.name.trim());
-    }
-    names.add("Narrator");
-
-    const match = (name: string) =>
-      cast.find(
-        (c) =>
-          norm(c.name) === norm(name) ||
-          c.aliases.some((a) => norm(a) === norm(name)) ||
-          (/narrator/i.test(name) && c.name === "Narrator")
-      ) ?? null;
-
-    const list = [...names]
-      .filter((n) => n.length > 1)
-      .map((storyName) => ({ storyName, matched: match(storyName) }));
-    // Narrator first, then matched, then unconfirmed
-    list.sort((a, b) => {
-      const rank = (e: CastEntry) =>
-        /narrator/i.test(e.storyName) ? 0 : e.matched ? 1 : 2;
-      return rank(a) - rank(b) || a.storyName.localeCompare(b.storyName);
-    });
-    setRoster(cast);
-    setEntries(list);
-  }, [metadataCharacters, storyId, supabase]);
+  }, [db, metadataCharacters, storyId]);
 
   useEffect(() => {
-    // load() is async — setState happens after awaits only.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
-  async function uploadPhoto(character: RosterCharacter, file: File) {
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please choose an image file");
-      return;
+  async function save(action: () => Promise<string>, stayOpen = false) {
+    setBusy(true);
+    try {
+      const message = await action();
+      if (!stayOpen) setEditing("");
+      await load();
+      toast.success(message);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Could not save. Please try again.",
+      );
+    } finally {
+      setBusy(false);
     }
-    setBusyName(character.name);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-    const ext = file.type === "image/png" ? "png" : "jpg";
-    const path = newPhotoPath(user.id, character.id, ext);
-    const { error: upErr } = await supabase.storage
-      .from("recordings")
-      .upload(path, file, { contentType: file.type, upsert: true });
-    if (upErr) {
-      toast.error("Upload failed: " + upErr.message);
-      setBusyName(null);
-      return;
-    }
-    await supabase
-      .from("character_photos")
-      .insert({ character_id: character.id, user_id: user.id, image_path: path });
-    await supabase
-      .from("characters")
-      .update({ reference_image_path: path })
-      .eq("id", character.id);
-    toast.success(`${character.name} now has a face — remake the film below to apply`);
-    setBusyName(null);
-    setChanged(true);
-    void load();
   }
 
-  async function linkAlias(storyName: string, characterId: string) {
-    const target = roster.find((c) => c.id === characterId);
-    if (!target) return;
-    const aliases = [...new Set([...target.aliases, storyName])];
-    const { error } = await supabase
-      .from("characters")
-      .update({ aliases })
-      .eq("id", characterId);
-    if (error) toast.error("Could not link");
-    else {
-      toast.success(`"${storyName}" is ${target.name}`);
-      setChanged(true);
-    }
-    void load();
-  }
-
-  async function createNew(storyName: string) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-    const { error } = await supabase.from("characters").insert({
-      user_id: user.id,
-      name: storyName,
+  async function saveAppearance(
+    character_id: string,
+    image_path: string | null,
+    label: string,
+  ) {
+    const { error } = await db.from("story_appearances").insert({
+      story_id: storyId,
+      character_id,
+      image_path,
+      era: label.trim() || null,
     });
-    if (error) toast.error("Could not add");
-    void load();
+    if (error) throw new Error("Could not save this story’s photo.");
+    return image_path
+      ? "Photo chosen for this story."
+      : "Using the default for this story.";
   }
 
-  if (entries.length === 0) return null;
+  async function owner() {
+    const { data } = await db.auth.getUser();
+    if (!data.user) throw new Error("Please sign in again to save.");
+    return data.user.id;
+  }
+
+  async function upload(person: Person, file: File) {
+    const userId = await owner();
+    const ext = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/webp": "webp",
+    }[file.type];
+    if (!ext) throw new Error("Please choose a JPEG, PNG or WebP photo.");
+    const path =
+      userId +
+      "/characters/" +
+      person.id +
+      "/" +
+      crypto.randomUUID() +
+      "." +
+      ext;
+    const bucket = db.storage.from("recordings");
+    const uploaded = await bucket.upload(path, file);
+    if (uploaded.error)
+      throw new Error("Could not upload this photo. Please try again.");
+    const added = await db
+      .from("character_photos")
+      .insert({
+        character_id: person.id,
+        user_id: userId,
+        image_path: path,
+      })
+      .select("id")
+      .single();
+    if (added.error) {
+      await bucket.remove([path]);
+      throw new Error("Could not save this photo.");
+    }
+    setEra("");
+    setChoice(added.data.id);
+    return "Photo added. Confirm it below for this story.";
+  }
+
+  if (error)
+    return (
+      <p role="alert">
+        {error} <Button onClick={load}>Try again</Button>
+      </p>
+    );
+  if (!cast) return <p role="status">Finding people in this story…</p>;
 
   return (
-    <div className="mt-12 pt-8 border-t border-border">
-      <div className="flex items-center justify-between mb-1">
-        <p className="label text-foreground">People in This Story</p>
-        <Link href="/characters" className="text-gold-dark hover:underline">
-          Full cast
+    <section className="mb-8" aria-label="People in this story">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 className="label text-foreground">People in this story</h2>
+        <Link href="/characters" className="text-gold-dark underline">
+          All people
         </Link>
       </div>
-      <p className="text-muted-foreground mb-5">
-        Photos and details are remembered across all your stories.
+      <p className="mb-4 text-muted-foreground">
+        Choose how people looked at the time of this story, or skip ahead.
+        Photos and names stay in All people. Your choices here apply only to new
+        illustrations for this story.
       </p>
-      <div className="space-y-3">
-        {entries.map((e) => (
-          <div
-            key={e.storyName}
-            className="rounded-lg border border-border bg-card p-4"
-          >
-            {e.matched ? (
-              <div className="flex items-center gap-4">
-                {e.matched.thumbUrl ? (
+      {!cast.canPin && (
+        <p role="status" className="mb-4">
+          Story photo selection is not available yet. You can still set a
+          default in All people.
+        </p>
+      )}
+      <fieldset disabled={busy} className="space-y-3 min-w-0">
+        {cast.names.map((name) => {
+          const matches = matchingPeople(cast.people, name);
+          const person = matches.length === 1 ? matches[0] : null;
+          const narrator = name === "Narrator";
+          const title = narrator ? "You, the storyteller" : name;
+          const photos = cast.photos.filter(
+            (p) => p.characterId === person?.id,
+          );
+          const pin = cast.pins.find(
+            (p) => p.character_id === person?.id && p.image_path,
+          );
+          const active = photos.find(
+            (p) => p.path === (pin?.image_path ?? person?.reference_image_path),
+          );
+          const open = editing === name;
+          return (
+            <div
+              key={name}
+              className="rounded-lg border border-border bg-card p-4"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                {active?.url ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={e.matched.thumbUrl}
-                    alt={`Photo of ${e.matched.name}`}
-                    className="h-14 w-14 rounded-md object-cover shrink-0"
+                    className="size-16 rounded-md object-cover"
+                    src={active.url}
+                    alt={title}
                   />
                 ) : (
-                  <div className="flex h-14 w-14 items-center justify-center rounded-md bg-muted shrink-0">
-                    <Users className="h-6 w-6 text-muted-foreground" />
-                  </div>
+                  <Users
+                    className="size-10 text-muted-foreground"
+                    aria-hidden
+                  />
                 )}
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-foreground truncate">
-                    {/narrator/i.test(e.storyName) ? "You (the storyteller)" : e.storyName}
-                    {e.matched.name !== e.storyName &&
-                      !/narrator/i.test(e.storyName) && (
-                        <span className="text-muted-foreground font-normal">
-                          {" "}
-                          <Check className="inline h-4 w-4 text-gold-dark" /> {e.matched.name}
-                        </span>
-                      )}
-                  </p>
-                  {e.matched.physical_description && (
-                    <p className="text-muted-foreground truncate">
-                      {e.matched.physical_description}
+                <div className="flex-1 min-w-32 break-words">
+                  <p className="font-medium">{title}</p>
+                  {person && person.name !== name && (
+                    <p>Linked to {person.name}</p>
+                  )}
+                  {matches.length > 1 ? (
+                    <p role="alert">
+                      This name matches multiple people (
+                      {matches.map((p) => p.name).join(", ")}). No photo will be
+                      used for this name.
+                    </p>
+                  ) : (
+                    <p className="text-muted-foreground">
+                      {active
+                        ? !active.url
+                          ? "Photo unavailable"
+                          : pin
+                            ? "Chosen for this story" +
+                              (pin.era ? " · " + pin.era : "")
+                            : "Using default photo"
+                        : person?.physical_description ||
+                          (person || narrator
+                            ? "No photo selected"
+                            : "Who is this?")}
                     </p>
                   )}
                 </div>
-                <label className="shrink-0">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="sr-only"
-                    onChange={(ev) => {
-                      const f = ev.target.files?.[0];
-                      if (f) void uploadPhoto(e.matched!, f);
-                      ev.target.value = "";
-                    }}
-                  />
-                  <span className="inline-flex h-11 cursor-pointer items-center rounded-lg border border-border bg-background px-4 font-heading tracking-wide hover:bg-muted transition-colors">
-                    {busyName === e.matched.name ? (
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                    ) : (
+                <Button
+                  disabled={matches.length > 1 || (!!person && !cast.canPin)}
+                  variant="outline"
+                  size="lg"
+                  aria-expanded={open}
+                  onClick={() => {
+                    setEditing(open ? "" : name);
+                    setChoice(active?.id ?? "");
+                    setEra(pin?.era ?? active?.era ?? "");
+                    setLink("");
+                  }}
+                >
+                  {open
+                    ? "Close"
+                    : person
+                      ? "Choose photo"
+                      : narrator
+                        ? "Add my photo"
+                        : "Identify"}
+                </Button>
+              </div>
+              {open &&
+                matches.length < 2 &&
+                (person ? (
+                  <div className="mt-4 space-y-4 border-t border-border pt-4">
+                    <div className="flex flex-wrap gap-3">
+                      {photos.map((p, i) => (
+                        <button
+                          key={p.id}
+                          disabled={!p.url}
+                          aria-pressed={choice === p.id}
+                          onClick={() => {
+                            setChoice(p.id);
+                            setEra(
+                              (p.id === active?.id ? pin?.era : null) ??
+                                p.era ??
+                                "",
+                            );
+                          }}
+                          className="rounded-lg border border-border p-2 aria-pressed:ring-2 ring-gold-dark aria-pressed:bg-muted"
+                        >
+                          {p.url && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={p.url}
+                              alt=""
+                              className="mb-2 size-28 rounded object-cover"
+                            />
+                          )}
+                          {p.url ? p.era || "Photo " + (i + 1) : "Unavailable"}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="block">
+                      Add a photo
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="block w-full file:underline file:mr-2"
+                        onChange={(ev) => {
+                          const file = ev.target.files?.[0];
+                          ev.target.value = "";
+                          if (file) void save(() => upload(person, file), true);
+                        }}
+                      />
+                    </label>
+                    {choice && (
+                      <label className="block">
+                        Age or time period (optional)
+                        <input
+                          className="mt-2 block w-full rounded-md border border-border bg-background p-3"
+                          maxLength={80}
+                          placeholder="About 25, summer of 1968"
+                          value={era}
+                          onChange={(e) => setEra(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    <div className="flex flex-wrap gap-3">
+                      <Button
+                        size="lg"
+                        disabled={
+                          !choice ||
+                          (choice === active?.id &&
+                            !!pin &&
+                            era.trim() === (pin.era ?? ""))
+                        }
+                        onClick={() =>
+                          save(async () => {
+                            const photo = chooseReference(
+                              photos,
+                              person.id,
+                              choice,
+                            );
+                            if (!photo.url)
+                              throw new Error("This photo is unavailable.");
+                            return saveAppearance(person.id, photo.path, era);
+                          })
+                        }
+                      >
+                        Use for this story
+                      </Button>
+                      {pin && (
+                        <Button
+                          variant="outline"
+                          size="lg"
+                          onClick={() =>
+                            save(() => saveAppearance(person.id, null, ""))
+                          }
+                        >
+                          Use default instead
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {!narrator && cast.people.length > 0 && (
                       <>
-                        <Upload className="h-5 w-5 mr-2" />
-                        {e.matched.reference_image_path ? "Replace" : "Add Photo"}
+                        <select
+                          value={link}
+                          onChange={(e) => setLink(e.target.value)}
+                          aria-label={"Match " + name}
+                          className="block w-full h-12 rounded border bg-background px-2"
+                        >
+                          <option value="">Choose a person you’ve added</option>
+                          {cast.people.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          size="lg"
+                          disabled={!link}
+                          onClick={() =>
+                            save(async () => {
+                              const target = cast.people.find(
+                                (p) => p.id === link,
+                              );
+                              if (!target) throw new Error("Choose a person.");
+                              const aliases = [
+                                ...new Set([...(target.aliases ?? []), name]),
+                              ];
+                              const result = await db
+                                .from("characters")
+                                .update({ aliases })
+                                .eq("id", link)
+                                .select("id")
+                                .single();
+                              if (result.error)
+                                throw new Error("Could not link this person.");
+                              return name + " is now linked to " + target.name;
+                            })
+                          }
+                        >
+                          Confirm match
+                        </Button>
                       </>
                     )}
-                  </span>
-                </label>
-              </div>
-            ) : (
-              <div>
-                <p className="font-medium text-foreground mb-2">
-                  &ldquo;{e.storyName}&rdquo; — is this someone already in your cast?
-                </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <select
-                    defaultValue=""
-                    onChange={(ev) => {
-                      if (ev.target.value) void linkAlias(e.storyName, ev.target.value);
-                    }}
-                    className="h-11 flex-1 rounded-lg border border-border bg-background px-3 text-foreground"
-                    aria-label={`Match ${e.storyName} to an existing character`}
-                  >
-                    <option value="" disabled>
-                      Choose existing character...
-                    </option>
-                    {roster.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                        {c.role ? ` (${c.role})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    onClick={() => createNew(e.storyName)}
-                    className="font-heading tracking-wide shrink-0"
-                  >
-                    Someone new
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {changed && (
-        <p className="text-gold-dark mt-4">
-          Changes saved. Use &ldquo;Remake with updated characters&rdquo; on the
-          film above to redraw it with these faces.
-        </p>
-      )}
-    </div>
+                    <div>
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        className="px-3"
+                        onClick={() =>
+                          save(async () => {
+                            const result = await db.from("characters").insert({
+                              user_id: await owner(),
+                              name,
+                              role: narrator ? "storyteller" : null,
+                            });
+                            if (result.error)
+                              throw new Error(
+                                "Could not add this person. Check All people for an existing name.",
+                              );
+                            return "Added. You can now choose a photo.";
+                          }, true)
+                        }
+                      >
+                        {narrator
+                          ? "Add me as storyteller"
+                          : "Add as a new person"}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
+      </fieldset>
+      {busy && <p role="status">Saving…</p>}
+    </section>
   );
 }

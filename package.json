@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:film": "node --test tests/integration/film.mjs && node tests/integration/film-worker.mjs && node tests/integration/film-database.mjs && node tests/integration/appearances.mjs && node tests/preview/review.mjs",
+    "preview:film": "node tests/preview/server.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.122.0",
@@ -31,13 +33,16 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
     "@tailwindcss/postcss": "^4",
     "@trigger.dev/build": "^4.5.15",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.2.2",
+    "playwright": "1.61.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

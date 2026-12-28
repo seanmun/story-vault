@@ -24,7 +24,7 @@ _The knowledge that cost something to learn. Last updated: 2026-09-03._
   deploy (override on) — only deploy from a machine whose `.env.local` is
   correct.
 - **Migrations**: files in `supabase/migrations/`, applied by pasting into the
-  Supabase dashboard SQL editor (no CLI link). Applied through `00008`.
+  Supabase dashboard SQL editor through `00008`. Applied `00009` and `00010` together via linked CLI SQL on 2026-12-27. No CLI migration history baseline.
 
 ## Environment variables
 

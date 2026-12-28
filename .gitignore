@@ -46,3 +46,6 @@ next-env.d.ts
 spikes/flux-identity/photos/
 spikes/flux-identity/out/
 spikes/render/sample.mp4
+
+# Supabase CLI project link
+supabase/.temp/

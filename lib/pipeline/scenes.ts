@@ -1,3 +1,4 @@
+import { newPeople } from "../characters";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../supabase/types";
 import { generateWithLLM } from "../ai/provider";
@@ -133,10 +134,11 @@ export async function ensureStoryScenes(
   transcription: string,
   words: TranscriptWord[]
 ): Promise<number> {
-  const { count } = await supabase
+  const { count, error: countError } = await supabase
     .from("story_scenes")
     .select("id", { count: "exact", head: true })
     .eq("story_id", storyId);
+  if(countError)throw countError;
   if ((count ?? 0) > 0) return count!;
 
   const analysis = await analyzeScenes(transcription, words);
@@ -144,12 +146,17 @@ export async function ensureStoryScenes(
   // Persist discovered characters so users can attach photos/descriptions.
   // ignoreDuplicates: never clobber a character the user has already edited.
   if (analysis.characters.length > 0) {
-    await supabase.from("characters").upsert(
-      analysis.characters
-        .filter((c) => c.name.length <= 80)
-        .map((c) => ({ user_id: userId, name: c.name, role: c.role || null })),
-      { onConflict: "user_id,name", ignoreDuplicates: true }
-    );
+    const { data: roster, error: lookupError } = await supabase.from("characters")
+      .select("name, aliases").eq("user_id", userId);
+    if (lookupError) throw lookupError;
+    const additions = newPeople(roster, analysis.characters)
+      .filter(c => c.name.trim().length <= 80)
+      .map(c => ({ user_id: userId, name: c.name.trim(), role: c.role || null }));
+    if (additions.length) {
+      const { error } = await supabase.from("characters").upsert(additions,
+        { onConflict: "user_id,name", ignoreDuplicates: true });
+      if (error) throw error;
+    }
   }
   const { error } = await supabase.from("story_scenes").insert(
     analysis.scenes.map((s) => ({

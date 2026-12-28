@@ -1,3 +1,4 @@
+import { findPerson } from "../characters";
 import Replicate from "replicate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../supabase/types";
@@ -74,15 +75,10 @@ export interface CharacterRef {
 /** Fold saved character descriptions into the illustrator prompt so people
  * without photos still look like themselves, story after story. */
 function describePresent(present: string[], roster: CharacterRef[]): string {
-  const norm = (s: string) => s.trim().toLowerCase();
   const bits: string[] = [];
   for (const name of present) {
-    const c = roster.find(
-      (r) =>
-        r.physical_description &&
-        (norm(r.name) === norm(name) || r.aliases.some((a) => norm(a) === norm(name)))
-    );
-    if (c && bits.length < 2) bits.push(`${c.name} looks like: ${c.physical_description}`);
+    const c = findPerson(roster, name);
+    if (c?.physical_description && bits.length < 2) bits.push(`${c.name} looks like: ${c.physical_description}`);
   }
   return bits.length ? ` ${bits.join(". ")}.` : "";
 }
@@ -95,17 +91,13 @@ function matchReference(
   present: string[],
   roster: CharacterRef[]
 ): CharacterRef | null {
-  const norm = (s: string) => s.trim().toLowerCase();
-  const matches = (c: CharacterRef, name: string) =>
-    norm(c.name) === norm(name) ||
-    c.aliases.some((a) => norm(a) === norm(name));
   const ordered = [
     ...present.filter((p) => /narrator/i.test(p)),
     ...present.filter((p) => !/narrator/i.test(p)),
   ];
   for (const name of ordered) {
-    const hit = roster.find((c) => c.reference_image_path && matches(c, name));
-    if (hit) return hit;
+    const hit = findPerson(roster, name);
+    if (hit?.reference_image_path) return hit;
   }
   return null;
 }
@@ -123,6 +115,8 @@ export async function generateSceneImage(
     userId: string;
     characters: CharacterRef[];
     fallbackSeed: number;
+    version: number;
+    direction?: string | null;
   }
 ): Promise<string> {
   const { scene, storyId, userId, characters, fallbackSeed } = opts;
@@ -132,7 +126,7 @@ export async function generateSceneImage(
   const seed = scene.seed ?? (matched?.locked_seed ?? fallbackSeed) + scene.index;
   const scenePrompt =
     (scene.image_prompt || scene.setting || "a quiet moment") +
-    describePresent(scene.characters_present, characters);
+    describePresent(scene.characters_present, characters) + (opts.direction ? " Storyteller’s correction: "+opts.direction : "");
   const referenceImagePath = matched?.reference_image_path ?? null;
   const narratorInFrame = !!referenceImagePath;
 
@@ -143,6 +137,7 @@ export async function generateSceneImage(
 
   let buffer: Buffer;
   if (narratorInFrame) {
+    if (!referenceImagePath.startsWith(userId + "/")) throw new Error("Reference unavailable");
     const { data: signed, error: signError } = await supabase.storage
       .from("recordings")
       .createSignedUrl(referenceImagePath!, 3600);
@@ -150,7 +145,7 @@ export async function generateSceneImage(
       throw new Error("Could not sign reference image: " + signError?.message);
     }
     buffer = await runWithBackoff(replicate, IDENTITY_MODEL, {
-      prompt: `Transform this into: ${scenePrompt}. Keep this man's face and identity clearly recognizable. ${STYLE}`,
+      prompt: `Transform this into: ${scenePrompt}. Keep the reference person's face and identity clearly recognizable. ${STYLE}`,
       input_image: signed.signedUrl,
       aspect_ratio: "16:9",
       output_format: "jpg",
@@ -167,7 +162,7 @@ export async function generateSceneImage(
     });
   }
 
-  const imagePath = `${userId}/scenes/${storyId}/${scene.index}.jpg`;
+  const imagePath = `${userId}/scenes/${storyId}/v${opts.version}/${scene.index}.jpg`;
   const { error: uploadError } = await supabase.storage
     .from("recordings")
     .upload(imagePath, buffer, { contentType: "image/jpeg", upsert: true });
@@ -175,7 +170,7 @@ export async function generateSceneImage(
 
   const { error: rowError } = await supabase
     .from("story_scenes")
-    .update({ image_path: imagePath, status: "done" })
+    .update({ image_path: imagePath, status: "done", approved_path:null, direction:opts.direction||null, seed, reference_path:referenceImagePath })
     .eq("id", scene.id);
   if (rowError) throw new Error("Scene row update failed: " + rowError.message);
 
