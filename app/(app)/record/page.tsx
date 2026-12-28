@@ -1,20 +1,109 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useRecorder } from "@/lib/hooks/useRecorder";
-import { RecordButton } from "@/components/recording/RecordButton";
-import { RecordingTimer } from "@/components/recording/RecordingTimer";
-import { AudioWaveform } from "@/components/recording/AudioWaveform";
-import { createClient } from "@/lib/supabase/client";
+import {
+  ArrowLeft,
+  ArrowRight,
+  LockKeyhole,
+  Pause,
+  Play,
+  Square,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
+import { createClient } from "@/lib/supabase/client";
+import { useRecorder } from "@/lib/hooks/useRecorder";
+import { AudioWaveform } from "@/components/recording/AudioWaveform";
+import { RecordingTimer } from "@/components/recording/RecordingTimer";
+import { RecentLetters } from "@/components/stories/Letters";
+import {
+  saveDraft,
+  removeDraft,
+  getDraft,
+  type Draft,
+} from "@/lib/recording-drafts";
+import { uploadLetter } from "@/lib/upload-letter";
 
-const MAX_DURATION_MINUTES = 10;
-const MAX_DURATION_SECONDS = MAX_DURATION_MINUTES * 60;
-
+const prompts = [
+  ["Who taught you", "to swim?", "lake"],
+  ["What did home", "smell like?", "0"],
+  ["Where did you", "learn to drive?", "1"],
+  ["How did you", "fall in love?", "2"],
+  ["Where would you", "go back to?", "3"],
+];
+function Playback({ blob }: { blob: Blob }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const download = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(blob);
+    if (audio.current) audio.current.src = url;
+    if (download.current) download.current.href = url;
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  return (
+    <>
+      <audio ref={audio} controls aria-label="Listen to your recording" />
+      <a
+        ref={download}
+        download={
+          "My letter." +
+          (blob.type.includes("mp4")
+            ? "m4a"
+            : blob.type.includes("ogg")
+              ? "ogg"
+              : "webm")
+        }
+      >
+        Download a copy
+      </a>
+    </>
+  );
+}
 export default function RecordPage() {
   const router = useRouter();
-  const supabase = createClient();
+  const [owner, setOwner] = useState("");
+  const [index, select] = useState(0);
+  const [a, b, photo] = prompts[index];
+  const question = a + " " + b;
+  const [draft, setDraft] = useState<Draft>();
+  const [saving, setSaving] = useState(false);
+  const [stored, setStored] = useState(false);
+  const [message, say] = useState("");
+  const [sessionError, setSessionError] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const busy = useRef(false);
+  const seconds = useRef(0);
+  const [ready, setReady] = useState(false);
+  const capture = useCallback(
+    async (blob: Blob) => {
+      if (!blob.size) {
+        say("No audio was captured. Please try again.");
+        return;
+      }
+      const d = {
+        owner,
+        id: crypto.randomUUID(),
+        prompt: question,
+        seconds: seconds.current,
+        blob,
+        pending: false,
+      };
+      setDraft(d);
+      setStored(false);
+      try {
+        await saveDraft(d);
+        setStored(true);
+      } catch {
+        say(
+          "This browser can’t store a draft. Download a copy before leaving.",
+        );
+      }
+    },
+    [owner, question],
+  );
   const {
     state,
     duration,
@@ -25,231 +114,316 @@ export default function RecordPage() {
     pauseRecording,
     resumeRecording,
     discardRecording,
-  } = useRecorder();
-
-  // Auto-stop at max duration. Must run in an effect, not the render body —
-  // stopping the recorder during render fires side effects mid-render and can
-  // double-run under StrictMode. The ref guards against re-firing while the
-  // recorder state catches up.
-  const autoStopFired = useRef(false);
+  } = useRecorder(capture);
+  const live = state === "recording" || state === "paused";
   useEffect(() => {
-    if (duration < MAX_DURATION_SECONDS) {
-      autoStopFired.current = false;
-      return;
-    }
-    if (state === "recording" && !autoStopFired.current) {
-      autoStopFired.current = true;
-      handleStop();
-    }
-    // handleStop is recreated each render; duration/state are the real triggers
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [duration, state]);
-
-  async function handleStop() {
-    const blob = await stopRecording();
-    if (!blob) return;
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      toast.error("You must be signed in to save recordings.");
-      discardRecording();
-      return;
-    }
-
-    // Upload directly to Supabase Storage (bypasses Vercel size limits).
-    // Retry transient failures — this blob is irreplaceable.
-    const fileExt = blob.type.includes("mp4") ? "mp4" : "webm";
-    const fileName = `${user.id}/${Date.now()}.${fileExt}`;
-
-    // MediaRecorder produces parameterized types like "audio/webm;codecs=opus",
-    // which bucket MIME allowlists reject (exact subtype match). Re-wrap with
-    // the base type — the storage client uses the Blob's own type, not the
-    // contentType option, for Blob bodies.
-    const baseType = blob.type.split(";")[0].trim() || "audio/webm";
-    const uploadBlob = new Blob([blob], { type: baseType });
-
-    toast.info("Uploading recording...");
-
-    let uploadError: { message: string } | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const { error } = await supabase.storage
-        .from("recordings")
-        .upload(fileName, uploadBlob, {
-          contentType: baseType,
-          upsert: true,
-        });
-      uploadError = error;
-      if (!error) break;
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-
-    if (uploadError) {
-      toast.error("Upload failed: " + uploadError.message);
-      discardRecording();
-      return;
-    }
-
-    // Create database record via lightweight API route
-    try {
-      let res: Response | null = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          res = await fetch("/api/recordings/create", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              storagePath: fileName,
-              durationSeconds: duration,
-              mimeType: blob.type,
-            }),
-          });
-          if (res.status < 500) break;
-        } catch {
-          res = null;
-        }
-        await new Promise((r) => setTimeout(r, 1500));
-      }
-
-      if (!res) {
-        toast.error("Failed to save recording. Please try again.");
-        discardRecording();
-        return;
-      }
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        toast.error(data.error || "Failed to save recording");
-        discardRecording();
-        return;
-      }
-
-      if (data.queued) {
-        // The durable server-side pipeline has it from here.
-        toast.success(
-          "Recording saved! Your story is being written — it will appear in Stories shortly."
+    seconds.current = duration;
+  }, [duration]);
+  const submit = useCallback(
+    async (d: Draft) => {
+      if (busy.current) return;
+      busy.current = true;
+      setSaving(true);
+      say("");
+      const pending = { ...d, pending: true };
+      setDraft(pending);
+      try {
+        await saveDraft(pending)
+          .then(() => setStored(true))
+          .catch(() => setStored(false));
+        if (!navigator.onLine)
+          throw new Error(
+            "Offline. Keep this page open and we’ll retry when you reconnect.",
+          );
+        await uploadLetter(d);
+        await removeDraft(d.id).catch(() =>
+          toast.warning("Saved online. Could not clear the device copy."),
         );
+        dialog.current?.close();
+        setDraft(undefined);
+        discardRecording();
+        toast.success("Recording saved. Your letter is being written.");
         router.push("/stories");
+      } catch (e) {
+        say(
+          e instanceof Error ? e.message : "Unable to save. Please try again.",
+        );
+      } finally {
+        busy.current = false;
+        setSaving(false);
+      }
+    },
+    [discardRecording, router],
+  );
+  useEffect(() => {
+    let active = true;
+    const db = createClient();
+    let account = "";
+    const {
+      data: { subscription },
+    } = db.auth.onAuthStateChange((event, session) => {
+      if (
+        account &&
+        (event === "SIGNED_OUT" || (session && account !== session.user.id))
+      ) {
+        active = false;
+        window.location.reload();
+      }
+    });
+    async function load() {
+      const {
+        data: { session },
+      } = await db.auth.getSession();
+      if (!active) return;
+      if (!session) {
+        setSessionError(true);
         return;
       }
-
-      toast.success("Recording saved! Transcribing...");
-
-      // Fallback: drive the pipeline from the client (works without
-      // Trigger.dev; the reaper also re-queues anything stranded).
-      fetch("/api/transcribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recordingId: data.id }),
-      })
-        .then((r) => r.json())
-        .then((result) => {
-          if (result.transcription) {
-            toast.success("Transcription complete! Generating your story...");
-
-            fetch("/api/stories/generate", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ recordingId: data.id }),
-            })
-              .then((r) => r.json())
-              .then((storyResult) => {
-                if (storyResult.title) {
-                  toast.success(`Story ready: "${storyResult.title}"`);
-                } else if (storyResult.error) {
-                  toast.error("Story generation failed: " + storyResult.error);
-                }
-              })
-              .catch(() => {
-                toast.error("Story generation failed.");
-              });
-          } else if (result.error) {
-            toast.error("Transcription failed: " + result.error);
-          }
-        })
-        .catch(() => {
-          toast.error("Transcription failed.");
-        });
-
-      router.push("/stories");
-    } catch {
-      toast.error("Failed to save recording. Please try again.");
-      discardRecording();
+      account = session.user.id;
+      setOwner(account);
+      const saved = await getDraft(session.user.id).catch(() => undefined);
+      if (!active) return;
+      if (saved) {
+        setStored(true);
+        setDraft(saved);
+        if (saved.pending && navigator.onLine) void submit(saved);
+      }
+      setReady(true);
     }
+    load().catch(() => {
+      if (active) setSessionError(true);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [submit]);
+  useEffect(() => {
+    const retry = () => {
+      if (draft?.pending) void submit(draft);
+    };
+    const prevent = (e: BeforeUnloadEvent) => {
+      if (live || (draft && !stored)) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    window.addEventListener("online", retry);
+    window.addEventListener("beforeunload", prevent);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("beforeunload", prevent);
+    };
+  }, [draft, live, stored, submit]);
+  const finish = useCallback(async () => {
+    const blob = await stopRecording();
+    if (blob) await capture(blob);
+  }, [stopRecording, capture]);
+  useEffect(() => {
+    if (duration >= 600 && state === "recording") void finish();
+  }, [duration, state, finish]);
+  function begin() {
+    dialog.current?.showModal();
+    if (draft) return;
+    say("");
+    seconds.current = 0;
+    navigator.vibrate?.(15);
+    void startRecording();
   }
-
-  const isRecording = state === "recording" || state === "paused";
-  const remainingSeconds = MAX_DURATION_SECONDS - duration;
-  const isNearLimit = remainingSeconds <= 60 && isRecording;
-
+  async function close(discard = false) {
+    if (saving) return;
+    if (discard || live) {
+      if (!confirm("Discard this recording?")) return;
+      if (draft)
+        try {
+          await removeDraft(draft.id);
+        } catch {
+          if (stored) {
+            say("Couldn’t remove the saved draft.");
+            return;
+          }
+        }
+      setDraft(undefined);
+      setStored(false);
+    }
+    if (!draft || discard) discardRecording();
+    dialog.current?.close();
+  }
+  function move(n: number) {
+    select((i) => (i + n + prompts.length) % prompts.length);
+  }
   return (
-    <div className="flex flex-col items-center justify-center min-h-[calc(100vh-12rem)] px-6">
-      {/* Header text */}
-      {!isRecording && state !== "uploading" && state !== "processing" && (
-        <>
-          <p className="label text-gold-dark mb-4">Your Story Awaits</p>
-          <h1 className="mb-4 text-center">Tell Your Story</h1>
-          <p className="lead italic text-muted-foreground text-center mb-16 max-w-sm">
-            Tap the seal and start talking.
-          </p>
-        </>
-      )}
-
-      {/* Recording status */}
-      {isRecording && (
-        <div className="flex flex-col items-center mb-8">
-          <p className="label text-primary mb-4">
-            {state === "paused" ? "Paused" : "Recording"}
-          </p>
-          <RecordingTimer seconds={duration} />
-
-          {/* Time remaining warning */}
-          {isNearLimit && (
-            <p className="text-destructive mt-2">
-              {remainingSeconds > 0
-                ? `${remainingSeconds}s remaining`
-                : "Maximum reached — stopping..."}
+    <>
+      <section
+        className={"tp-hero" + (index ? " tp-other" : "")}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          touch.current =
+            e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0];
+          if (!touch.current || !t) return;
+          const dx = t.clientX - touch.current.x,
+            dy = t.clientY - touch.current.y;
+          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5)
+            move(dx < 0 ? 1 : -1);
+          touch.current = null;
+        }}
+      >
+        <Image
+          fill
+          unoptimized
+          preload
+          src={"/memories/" + photo + ".webp"}
+          alt=""
+        />
+        <div>
+          <p className="tp-legend">A question for you</p>
+          <h1 aria-live="polite">
+            {a}
+            <br />
+            <i>{b}</i>
+          </h1>
+          <button
+            type="button"
+            className="tp-seal"
+            disabled={!ready || saving}
+            onClick={begin}
+          >
+            <Image
+              width={105}
+              height={105}
+              src="/memories/wax.webp"
+              alt=""
+              unoptimized
+            />
+            <span>
+              <strong>
+                {saving
+                  ? "Saving…"
+                  : draft
+                    ? "Review recording"
+                    : "Start recording"}
+              </strong>
+              <small>
+                <LockKeyhole size={14} />
+                {draft
+                  ? stored
+                    ? "Draft on this device"
+                    : "Unsaved recording"
+                  : "Private until you share"}
+              </small>
+            </span>
+          </button>
+          {sessionError && <a href="/login">Sign in again to record</a>}
+        </div>
+        <div className="tp-pager">
+          <span>More questions</span>
+          <button aria-label="Previous question" onClick={() => move(-1)}>
+            <ArrowLeft />
+          </button>
+          <button aria-label="Next question" onClick={() => move(1)}>
+            <ArrowRight />
+          </button>
+        </div>
+      </section>
+      {owner && <RecentLetters owner={owner} />}
+      <dialog
+        ref={dialog}
+        className="tp-recorder"
+        aria-labelledby="record-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          void close();
+        }}
+      >
+        <button
+          aria-label="Close recorder"
+          className="tp-close"
+          disabled={saving}
+          onClick={() => close()}
+        >
+          <X />
+        </button>
+        <p className="tp-legend">
+          {draft
+            ? "Your recording"
+            : state === "paused"
+              ? "Paused"
+              : live
+                ? "Recording"
+                : "New letter"}
+        </p>
+        <h2 id="record-title">{draft?.prompt ?? question}</h2>
+        <RecordingTimer seconds={draft?.seconds ?? duration} />
+        {draft ? (
+          <>
+            <Playback blob={draft.blob} />
+            <p>
+              {stored
+                ? "Draft saved on this device."
+                : "Download to keep a copy."}{" "}
+              Saving sends your recording for transcription.
             </p>
-          )}
-
-          {/* Max duration note */}
-          {!isNearLimit && (
-            <p className="text-muted-foreground mt-2">
-              Up to {MAX_DURATION_MINUTES} minutes per recording
-            </p>
-          )}
-
-          <div className="mt-6">
+            <button
+              className="tp-cta"
+              disabled={saving}
+              onClick={() => submit(draft)}
+            >
+              {saving ? "Saving…" : "Save letter"}
+            </button>
+          </>
+        ) : live ? (
+          <>
             <AudioWaveform
               analyser={analyserNode}
               isActive={state === "recording"}
             />
-          </div>
-        </div>
-      )}
-
-      {/* Error message */}
-      {error && (
-        <p
-          className="text-destructive bg-destructive/10 rounded-md p-4 mb-8 max-w-sm text-center"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
-
-      {/* The Big Button */}
-      <RecordButton
-        state={state}
-        onStart={startRecording}
-        onStop={handleStop}
-        onPause={pauseRecording}
-        onResume={resumeRecording}
-        onDiscard={discardRecording}
-      />
-    </div>
+            <p>
+              {duration >= 540
+                ? 600 - duration + " seconds left"
+                : "Up to 10 minutes"}
+            </p>
+            <div className="tp-controls">
+              <button
+                onClick={state === "paused" ? resumeRecording : pauseRecording}
+              >
+                {state === "paused" ? (
+                  <>
+                    <Play /> Resume
+                  </>
+                ) : (
+                  <>
+                    <Pause /> Pause
+                  </>
+                )}
+              </button>
+              <button className="tp-cta" onClick={finish}>
+                <Square size={15} fill="currentColor" />
+                Finish
+              </button>
+            </div>
+          </>
+        ) : (
+          <p role="status">
+            {error ??
+              (state === "requesting"
+                ? "Allow microphone access to start recording."
+                : "Preparing your recording…")}
+          </p>
+        )}
+        {message && <p role="alert">{message}</p>}
+        {(live || draft) && (
+          <button
+            className="tp-discard"
+            disabled={saving}
+            onClick={() => close(true)}
+          >
+            Discard recording
+          </button>
+        )}
+      </dialog>
+    </>
   );
 }

@@ -12,7 +12,7 @@ import {
   MoreVertical,
   Trash2,
   FolderPlus,
-  Film,
+  Search,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WaxSeal } from "@/components/WaxSeal";
@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import Link from "next/link";
+import { LetterCard, useCovers } from "@/components/stories/Letters";
 
 interface Recording {
   id: string;
@@ -66,13 +67,18 @@ interface Collection {
 export default function StoriesPage() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [memberships, setMemberships] = useState<Record<string, Set<string>>>({});
+  const [memberships, setMemberships] = useState<Record<string, Set<string>>>(
+    {},
+  );
   const [loading, setLoading] = useState(true);
   const [voiceCloneTier, setVoiceCloneTier] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [collectionRecording, setCollectionRecording] = useState<Recording | null>(null);
-  const [deleteRecording, setDeleteRecording] = useState<Recording | null>(null);
+  const [collectionRecording, setCollectionRecording] =
+    useState<Recording | null>(null);
+  const [deleteRecording, setDeleteRecording] = useState<Recording | null>(
+    null,
+  );
   const [actionPending, setActionPending] = useState(false);
 
   const load = useCallback(async () => {
@@ -92,7 +98,7 @@ export default function StoriesPage() {
         supabase
           .from("recordings")
           .select(
-            "id, duration_seconds, status, transcription, created_at, stories(id, title, summary, themes, life_chapter, status, created_at, story_videos(status))"
+            "id, duration_seconds, status, transcription, created_at, stories(id, title, summary, themes, life_chapter, status, created_at, story_videos(status))",
           )
           .eq("user_id", user.id)
           .order("created_at", { ascending: false }),
@@ -117,13 +123,19 @@ export default function StoriesPage() {
     if (cols) setCollections(cols as Collection[]);
     if (cms) {
       const map: Record<string, Set<string>> = {};
-      for (const m of cms as { collection_id: string; recording_id: string }[]) {
+      for (const m of cms as {
+        collection_id: string;
+        recording_id: string;
+      }[]) {
         if (!map[m.recording_id]) map[m.recording_id] = new Set();
         map[m.recording_id].add(m.collection_id);
       }
       setMemberships(map);
     }
-    setVoiceCloneTier((profile as { voice_clone_tier: string | null } | null)?.voice_clone_tier || null);
+    setVoiceCloneTier(
+      (profile as { voice_clone_tier: string | null } | null)
+        ?.voice_clone_tier || null,
+    );
     setLoading(false);
   }, []);
 
@@ -135,10 +147,14 @@ export default function StoriesPage() {
     void load();
   }, [load]);
 
-  const totalSeconds = recordings.reduce((sum, r) => sum + r.duration_seconds, 0);
+  const totalSeconds = recordings.reduce(
+    (sum, r) => sum + r.duration_seconds,
+    0,
+  );
   const totalMinutes = Math.floor(totalSeconds / 60);
   const showBasicPrompt = totalSeconds >= 300 && !voiceCloneTier && !dismissed;
-  const showEnhancedPrompt = totalSeconds >= 1800 && voiceCloneTier === "basic" && !dismissed;
+  const showEnhancedPrompt =
+    totalSeconds >= 1800 && voiceCloneTier === "basic" && !dismissed;
 
   async function handleClone(tier: "basic" | "enhanced") {
     setCloning(true);
@@ -154,7 +170,7 @@ export default function StoriesPage() {
         toast.success(
           tier === "basic"
             ? "Your personal voice narrator is ready!"
-            : "Your enhanced voice narrator is ready!"
+            : "Your enhanced voice narrator is ready!",
         );
       } else {
         toast.error(data.error || "Voice cloning failed");
@@ -180,7 +196,11 @@ export default function StoriesPage() {
     } else {
       await supabase
         .from("collection_recordings")
-        .insert({ collection_id: collectionId, recording_id: recordingId, position: 0 });
+        .insert({
+          collection_id: collectionId,
+          recording_id: recordingId,
+          position: 0,
+        });
     }
 
     setMemberships((prev) => {
@@ -215,6 +235,35 @@ export default function StoriesPage() {
     setActionPending(false);
   }
 
+  const [query, setQuery] = useState("");
+  const covers = useCovers(
+    recordings.flatMap((r) => {
+      const s = firstStory(r.stories);
+      return s ? [s.id] : [];
+    }),
+  );
+  useEffect(() => {
+    function focusSearch() {
+      if (location.hash === "#search")
+        document.getElementById("search")?.focus();
+    }
+    focusSearch();
+    window.addEventListener("hashchange", focusSearch);
+    return () => window.removeEventListener("hashchange", focusSearch);
+  }, [loading]);
+  const filtered = recordings.filter((r) => {
+    const s = firstStory(r.stories);
+    return [
+      s?.title,
+      s?.summary,
+      s?.themes?.join(" "),
+      s?.life_chapter,
+      r.transcription,
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+  });
   if (loading) {
     return (
       <div className="px-6 py-8">
@@ -224,15 +273,33 @@ export default function StoriesPage() {
   }
 
   return (
-    <div className="px-6 py-10 max-w-3xl mx-auto">
+    <div className="tp-shelf tp-archive">
       <div className="mb-10">
         <p className="label text-gold-dark mb-3">Library</p>
-        <h1 className="mb-2">Your Stories</h1>
+        <h1 className="mb-2">Your letters</h1>
         <p className="text-muted-foreground italic">
-          {recordings.length} recording{recordings.length !== 1 ? "s" : ""} &middot; {totalMinutes} min total
+          {recordings.length} recording{recordings.length !== 1 ? "s" : ""}{" "}
+          &middot; {totalMinutes} min total
         </p>
       </div>
 
+      <div className="tp-row tp-filter">
+        <label>
+          <Search size={20} />
+          <input
+            id="search"
+            type="search"
+            aria-label="Search letters"
+            placeholder="Search your letters"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <Link href="/record">
+          <Mic size={18} />
+          New letter
+        </Link>
+      </div>
       {/* Voice clone prompt */}
       {(showBasicPrompt || showEnhancedPrompt) && (
         <div className="rounded-lg border border-gold/30 bg-gold/5 p-5 mb-6">
@@ -251,7 +318,9 @@ export default function StoriesPage() {
               </p>
               <div className="flex gap-3">
                 <Button
-                  onClick={() => handleClone(showEnhancedPrompt ? "enhanced" : "basic")}
+                  onClick={() =>
+                    handleClone(showEnhancedPrompt ? "enhanced" : "basic")
+                  }
                   disabled={cloning}
                   className="font-heading tracking-wide"
                 >
@@ -290,8 +359,9 @@ export default function StoriesPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {recordings.map((rec) => {
+        <div className="tp-grid">
+          {!filtered.length && <p>No letters match that search.</p>}
+          {filtered.map((rec) => {
             const story = firstStory(rec.stories);
             const renderActions = (
               <CardActions
@@ -301,15 +371,23 @@ export default function StoriesPage() {
             );
             if (story && story.status === "ready") {
               return (
-                <StoryCard
+                <LetterCard
                   key={rec.id}
                   story={story}
-                  recording={rec}
+                  index={recordings.indexOf(rec)}
+                  cover={covers[story.id]}
+                  seconds={rec.duration_seconds}
                   actions={renderActions}
                 />
               );
             }
-            return <RecordingCard key={rec.id} recording={rec} actions={renderActions} />;
+            return (
+              <RecordingCard
+                key={rec.id}
+                recording={rec}
+                actions={renderActions}
+              />
+            );
           })}
         </div>
       )}
@@ -350,7 +428,11 @@ export default function StoriesPage() {
                       }`}
                     >
                       {isMember && (
-                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none">
+                        <svg
+                          className="w-4 h-4"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                        >
                           <path
                             d="M5 13l4 4L19 7"
                             stroke="currentColor"
@@ -381,7 +463,9 @@ export default function StoriesPage() {
       {/* Delete confirmation dialog */}
       <Dialog
         open={!!deleteRecording}
-        onOpenChange={(open) => !open && !actionPending && setDeleteRecording(null)}
+        onOpenChange={(open) =>
+          !open && !actionPending && setDeleteRecording(null)
+        }
       >
         <DialogContent>
           <DialogHeader>
@@ -470,71 +554,6 @@ function CardActions({
   );
 }
 
-function StoryCard({
-  story,
-  recording,
-  actions,
-}: {
-  story: Story;
-  recording: Recording;
-  actions: React.ReactNode;
-}) {
-  const date = new Date(recording.created_at);
-  const formattedDate = date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  const mins = Math.floor(recording.duration_seconds / 60);
-  const secs = recording.duration_seconds % 60;
-  const durationStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-
-  return (
-    <div className="rounded-lg border border-border bg-card p-5 hover:shadow-md transition-shadow">
-      <div className="flex items-start justify-between gap-2">
-        <Link href={`/stories/${story.id}`} className="flex-1 min-w-0">
-          <h3 className="mb-1">
-            {story.title}
-            {story.story_videos?.some((v) => v.status === "ready") && (
-              <span className="ml-2 inline-flex items-center gap-1 align-middle rounded bg-gold/15 px-2 py-0.5 text-gold-dark text-base font-normal normal-case tracking-normal">
-                <Film className="h-4 w-4" aria-hidden />
-                Film
-              </span>
-            )}
-          </h3>
-          <p className="text-muted-foreground mb-3">{story.summary}</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-1.5 text-muted-foreground">
-              <Clock className="h-4 w-4" />
-              {durationStr}
-            </span>
-            <span className="text-muted-foreground">{formattedDate}</span>
-            {story.themes?.slice(0, 3).map((theme) => (
-              <span
-                key={theme}
-                className="text-gold-dark bg-gold/10 px-2 py-0.5 rounded"
-              >
-                {theme}
-              </span>
-            ))}
-          </div>
-        </Link>
-        <div className="flex items-start gap-1 flex-shrink-0">
-          {actions}
-          <Link
-            href={`/stories/${story.id}`}
-            aria-label="Open story"
-            className="flex items-center justify-center h-11 w-11 text-muted-foreground hover:text-foreground"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </Link>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function RecordingCard({
   recording,
   actions,
@@ -557,7 +576,8 @@ function RecordingCard({
   const secs = recording.duration_seconds % 60;
   const durationStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
 
-  const hasStoryGenerating = firstStory(recording.stories)?.status === "generating";
+  const hasStoryGenerating =
+    firstStory(recording.stories)?.status === "generating";
 
   const statusLabel: Record<string, string> = {
     uploading: "Uploading",

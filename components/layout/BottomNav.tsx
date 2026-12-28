@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Mic, BookOpen, FolderOpen, Users, Settings } from "lucide-react";
+import { House, BookOpen, FolderOpen, Users, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/record", label: "Record", icon: Mic },
-  { href: "/stories", label: "Stories", icon: BookOpen },
+  { href: "/record", label: "Home", icon: House },
+  { href: "/stories", label: "Letters", icon: BookOpen },
   { href: "/collections", label: "Collections", icon: FolderOpen },
   { href: "/family", label: "Family", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -17,7 +17,7 @@ export function BottomNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-card/95 backdrop-blur-md safe-area-bottom">
+    <nav aria-label="Main" className="tp-bottom md:hidden fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-card/95 backdrop-blur-md safe-area-bottom">
       <div className="mx-auto flex max-w-md items-center justify-around">
         {navItems.map(({ href, label, icon: Icon }) => {
           const isActive = pathname.startsWith(href);
@@ -26,7 +26,7 @@ export function BottomNav() {
               key={href}
               href={href}
               className={cn(
-                "flex flex-col items-center gap-1 px-1 py-3 text-base font-heading tracking-wide uppercase transition-colors min-w-[60px] min-h-[60px] justify-center",
+                "flex flex-col items-center gap-1 px-1 py-3 text-xs font-medium transition-colors min-w-[60px] min-h-[60px] justify-center",
                 isActive
                   ? "text-primary"
                   : "text-muted-foreground hover:text-foreground"

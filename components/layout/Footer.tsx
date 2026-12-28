@@ -10,7 +10,7 @@ export function Footer() {
 
   // Hide on auth pages
   const isAuthPage = pathname === "/login" || pathname === "/signup";
-  if (isAuthPage) return null;
+  if (isAuthPage || /^\/(record|stories|family|collections|settings|characters)(\/|$)/.test(pathname)) return null;
 
   // Check if inside the app
   const isAppPage =

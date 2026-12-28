@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ArchiveHeader } from "./ArchiveHeader";
 import { Logo } from "@/components/Logo";
 import {
   DropdownMenu,
@@ -83,6 +84,11 @@ export function Header() {
   }
 
   const initial = (user?.displayName || user?.email || "T").charAt(0).toUpperCase();
+
+  if (/^\/(record|stories|family|collections|settings|characters)(\/|$)/.test(pathname)){
+    const initials=user?.displayName?.trim().split(/\s+/).slice(0,2).map(word=>word[0]).join("").toUpperCase()||initial;
+    return <ArchiveHeader><UserMenu initial={initials} displayName={user?.displayName??null} email={user?.email??null} onSignOut={handleSignOut} /></ArchiveHeader>;
+  }
 
   return (
     <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-md">
@@ -331,7 +337,7 @@ function UserMenu({
         <DropdownMenuItem>
           <Link href="/stories" className="flex items-center gap-2 w-full">
             <BookOpen className="h-4 w-4" />
-            Stories
+            Letters
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem>
@@ -339,6 +345,9 @@ function UserMenu({
             <FolderOpen className="h-4 w-4" />
             Collections
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem>
+          <Link href="/characters" className="flex items-center gap-2 w-full">People in your letters</Link>
         </DropdownMenuItem>
         <DropdownMenuItem>
           <Link href="/settings" className="flex items-center gap-2 w-full">

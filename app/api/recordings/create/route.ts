@@ -27,7 +27,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { storagePath, durationSeconds, mimeType } = await request.json();
+  const { storagePath, durationSeconds, mimeType, draftId } =
+    await request.json();
 
   // The path must live inside the caller's own folder — everything downstream
   // (transcription, voice clone, deletion) trusts this prefix.
@@ -41,13 +42,31 @@ export async function POST(request: Request) {
   }
 
   const duration = Number(durationSeconds);
-  if (!Number.isFinite(duration) || duration < 0 || duration > MAX_DURATION_SECONDS) {
-    return NextResponse.json({ error: "Invalid durationSeconds" }, { status: 400 });
+  if (
+    !Number.isFinite(duration) ||
+    duration < 0 ||
+    duration > MAX_DURATION_SECONDS
+  ) {
+    return NextResponse.json(
+      { error: "Invalid durationSeconds" },
+      { status: 400 },
+    );
   }
 
-  const baseMimeType = typeof mimeType === "string" ? mimeType.split(";")[0].trim() : "";
+  const baseMimeType =
+    typeof mimeType === "string" ? mimeType.split(";")[0].trim() : "";
   if (!ALLOWED_MIME_TYPES.includes(baseMimeType)) {
     return NextResponse.json({ error: "Invalid mimeType" }, { status: 400 });
+  }
+
+  // A lost HTTP response must not create a second recording or bill a second job.
+  if (
+    draftId !== undefined &&
+    (typeof draftId !== "string" ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(draftId) ||
+      !storagePath.startsWith(user.id + "/" + draftId + "."))
+  ) {
+    return NextResponse.json({ error: "Invalid draft" }, { status: 400 });
   }
 
   // Every recording triggers paid transcription + LLM calls downstream —
@@ -62,7 +81,7 @@ export async function POST(request: Request) {
   if ((recentCount ?? 0) >= MAX_RECORDINGS_PER_DAY) {
     return NextResponse.json(
       { error: "Daily recording limit reached. Try again tomorrow." },
-      { status: 429 }
+      { status: 429 },
     );
   }
 
@@ -79,7 +98,7 @@ export async function POST(request: Request) {
   if (listError || !object) {
     return NextResponse.json(
       { error: "Uploaded file not found in storage" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
@@ -92,6 +111,7 @@ export async function POST(request: Request) {
   const { data: recording, error: dbError } = await supabase
     .from("recordings")
     .insert({
+      ...(draftId ? { id: draftId } : {}),
       user_id: user.id,
       storage_path: storagePath,
       duration_seconds: Math.round(duration),
@@ -102,10 +122,28 @@ export async function POST(request: Request) {
     .select("id")
     .single();
 
+  if (dbError?.code === "23505" && draftId) {
+    const { data: existing } = await supabase
+      .from("recordings")
+      .select("id,status")
+      .eq("id", draftId)
+      .eq("user_id", user.id)
+      .eq("storage_path", storagePath)
+      .maybeSingle();
+    if (existing)
+      return NextResponse.json({
+        ...existing,
+        storagePath,
+        existing: true,
+        queued:
+          process.env.PIPELINE_ENABLED === "true" ||
+          existing.status !== "uploaded",
+      });
+  }
   if (dbError) {
     return NextResponse.json(
       { error: "Failed to save recording" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 

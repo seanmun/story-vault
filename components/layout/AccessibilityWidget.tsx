@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import {usePathname} from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   useAccessibilityStore,
@@ -25,7 +26,8 @@ const TEXT_SIZE_OPTIONS: { value: TextSize; label: string }[] = [
 // Hydration-safe "mounted" flag: false during SSR/hydration, true after.
 const emptySubscribe = () => () => {};
 
-export function AccessibilityWidget() {
+export function AccessibilityWidget({inline=false}:{inline?:boolean}) {
+  const path=usePathname();
   const [open, setOpen] = useState(false);
   const mounted = useSyncExternalStore(
     emptySubscribe,
@@ -59,7 +61,7 @@ export function AccessibilityWidget() {
     document.documentElement.style.setProperty("--user-body-size", `${px}px`);
   }, [textSize]);
 
-  if (!mounted) return null;
+  if (!mounted || (!inline && /^\/(record|stories|family|collections|settings|characters)(\/|$)/.test(path))) return null;
 
   return (
     <>
@@ -67,7 +69,7 @@ export function AccessibilityWidget() {
       <button
         ref={toggleRef}
         onClick={() => setOpen(!open)}
-        className="fixed top-24 right-6 z-[60] flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md hover:shadow-lg transition-all hover:scale-105 outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+        className={inline?"tp-access":"fixed top-24 right-6 z-[60] flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md hover:shadow-lg transition-all hover:scale-105 outline-none focus-visible:ring-4 focus-visible:ring-ring/50"}
         aria-label={
           open ? "Close accessibility settings" : "Open accessibility settings"
         }

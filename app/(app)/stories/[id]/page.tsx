@@ -99,7 +99,7 @@ export default function StoryDetailPage() {
       <div className="px-6 py-8">
         <p className="text-muted-foreground">Not found.</p>
         <Button variant="outline" onClick={() => router.push("/stories")} className="mt-4">
-          Back to Stories
+          Back to Letters
         </Button>
       </div>
     );
@@ -155,7 +155,7 @@ function StoryReadingView({
         className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-8"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Stories
+        Back to Letters
       </button>
 
       {/* Title */}
@@ -445,7 +445,7 @@ function RecordingView({
         className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-8"
       >
         <ArrowLeft className="h-4 w-4" />
-        Back to Stories
+        Back to Letters
       </button>
 
       <p className="label text-gold-dark mb-2">Recording</p>

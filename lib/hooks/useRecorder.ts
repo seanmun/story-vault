@@ -23,7 +23,10 @@ interface UseRecorderReturn {
   discardRecording: () => void;
 }
 
-export function useRecorder(): UseRecorderReturn {
+export function useRecorder(
+  onInterrupted?: (blob: Blob) => void,
+): UseRecorderReturn {
+  const generation = useRef(0);
   const [state, setState] = useState<RecorderState>("idle");
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -61,15 +64,19 @@ export function useRecorder(): UseRecorderReturn {
     setAnalyserNode(null);
   }
 
-  // Clean up on unmount
+  function invalidateCapture() {
+    generation.current++;
+  }
   useEffect(() => {
     return () => {
+      invalidateCapture();
       stopTimer();
       cleanupStream();
     };
   }, []);
 
   const startRecording = useCallback(async () => {
+    const run = ++generation.current;
     try {
       setError(null);
       setState("requesting");
@@ -82,6 +89,10 @@ export function useRecorder(): UseRecorderReturn {
           sampleRate: 44100,
         },
       });
+      if (run !== generation.current) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       stream.current = mediaStream;
 
       // Set up audio analyser for waveform visualization
@@ -100,13 +111,28 @@ export function useRecorder(): UseRecorderReturn {
         mimeType,
       });
 
+      recorder.onstop = () => {
+        if (run !== generation.current) return;
+        stopTimer();
+        cleanupStream();
+        if (!chunks.current.length) {
+          setState("error");
+          setError("Recording interrupted before audio was captured.");
+          return;
+        }
+        setState("uploading");
+        onInterrupted?.(new Blob(chunks.current, { type: recorder.mimeType }));
+        chunks.current = [];
+      };
       recorder.ondataavailable = (e) => {
+        if (run !== generation.current) return;
         if (e.data.size > 0) {
           chunks.current.push(e.data);
         }
       };
 
       recorder.onerror = () => {
+        if (run !== generation.current) return;
         setError("Recording failed. Please try again.");
         setState("error");
         stopTimer();
@@ -118,6 +144,8 @@ export function useRecorder(): UseRecorderReturn {
       setState("recording");
       startTimer();
     } catch (err) {
+      if (run !== generation.current) return;
+      cleanupStream();
       const message =
         err instanceof DOMException && err.name === "NotAllowedError"
           ? "Microphone access denied. Please allow microphone access in your browser settings."
@@ -125,16 +153,24 @@ export function useRecorder(): UseRecorderReturn {
       setError(message);
       setState("error");
     }
-  }, []);
+  }, [onInterrupted]);
 
   const stopRecording = useCallback(async (): Promise<Blob | null> => {
     return new Promise((resolve) => {
-      if (!mediaRecorder.current || mediaRecorder.current.state === "inactive") {
+      if (
+        !mediaRecorder.current ||
+        mediaRecorder.current.state === "inactive"
+      ) {
         resolve(null);
         return;
       }
 
+      const run = generation.current;
       mediaRecorder.current.onstop = () => {
+        if (run !== generation.current) {
+          resolve(null);
+          return;
+        }
         const mimeType = mediaRecorder.current?.mimeType || "audio/webm";
         const blob = new Blob(chunks.current, { type: mimeType });
         chunks.current = [];
@@ -170,6 +206,7 @@ export function useRecorder(): UseRecorderReturn {
   }, []);
 
   const discardRecording = useCallback(() => {
+    generation.current++;
     if (mediaRecorder.current && mediaRecorder.current.state !== "inactive") {
       mediaRecorder.current.stop();
     }
@@ -202,7 +239,10 @@ function getSupportedMimeType(): string {
     "audio/ogg;codecs=opus",
   ];
   for (const type of types) {
-    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) {
+    if (
+      typeof MediaRecorder !== "undefined" &&
+      MediaRecorder.isTypeSupported(type)
+    ) {
       return type;
     }
   }
