@@ -23,7 +23,7 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
@@ -34,6 +34,15 @@ export default function LoginPage() {
       return;
     }
 
+    if (data.user.user_metadata.signup_product === "reel-room") {
+      const { error: profileError } = await supabase.rpc("tp_ensure_profile", {});
+      if (profileError) {
+        await supabase.auth.signOut({ scope: "local" });
+        setError("We couldn't open your To Posterity profile. Please try again.");
+        setLoading(false);
+        return;
+      }
+    }
     router.push("/record");
     router.refresh();
   }

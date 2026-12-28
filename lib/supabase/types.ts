@@ -671,7 +671,7 @@ export type Database = {
       };
     };
     Views: { current_story_appearances: { Row: AppearanceRow; Relationships: [] } };
-    Functions: Record<string, never>;
+    Functions: { tp_ensure_profile: { Args: Record<never, never>; Returns: undefined } };
     Enums: {
       subscription_tier: "free" | "storyteller" | "family_legacy" | "legacy_forever";
       recording_status: "uploading" | "uploaded" | "transcribing" | "transcribed" | "failed";
