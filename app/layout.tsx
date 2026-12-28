@@ -4,7 +4,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { Providers } from "@/components/providers";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { AccessibilityWidget } from "@/components/layout/AccessibilityWidget";
 import "./globals.css";
 import "./studio.css";
 
@@ -72,7 +71,6 @@ export default function RootLayout({
           <Header />
           <main className="flex-1">{children}</main>
           <Footer />
-          <AccessibilityWidget />
           <Toaster />
         </Providers>
       </body>

@@ -62,7 +62,7 @@ const versions: {
 
 export default function ChangelogPage() {
   return (
-    <div className="paper-texture">
+    <div className="tp-studio tp-public">
       <div className="px-6 py-16 max-w-2xl mx-auto">
         <Link
           href="/"

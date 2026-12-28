@@ -10,11 +10,11 @@ import {
   Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { WaxSeal } from "@/components/WaxSeal";
+import Image from "next/image";
 
 export default function VisionPage() {
   return (
-    <div className="paper-texture">
+    <div className="tp-studio tp-public">
       {/* Hero */}
       <section className="px-6 pt-20 pb-24 md:pt-28 md:pb-32 text-center">
         <div className="mx-auto max-w-4xl">
@@ -70,7 +70,7 @@ export default function VisionPage() {
         <div className="mx-auto max-w-3xl">
           <div className="text-center mb-16">
             <div className="mb-10 flex justify-center">
-              <WaxSeal size={88} monogram="TP" />
+              <Image src="/memories/wax.webp" width={88} height={88} unoptimized alt="" />
             </div>
             <p className="label text-gold-dark mb-4">The Name</p>
             <h2>Ad Posteros</h2>
@@ -336,7 +336,7 @@ export default function VisionPage() {
       <section className="marketing-section px-6">
         <div className="mx-auto max-w-2xl text-center">
           <div className="mb-10 flex justify-center">
-            <WaxSeal size={64} monogram="TP" />
+            <Image src="/memories/wax.webp" width={64} height={64} unoptimized alt="" />
           </div>
           <p className="label text-gold-dark mb-6">Begin Your Legacy</p>
           <h2 className="mb-6 leading-tight">

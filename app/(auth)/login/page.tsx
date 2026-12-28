@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { WaxSeal } from "@/components/WaxSeal";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -34,11 +33,19 @@ export default function LoginPage() {
       return;
     }
 
-    if (data.user.app_metadata.provider === "google" || data.user.user_metadata.signup_product === "reel-room") {
-      const { error: profileError } = await supabase.rpc("tp_ensure_profile", {});
+    if (
+      data.user.app_metadata.provider === "google" ||
+      data.user.user_metadata.signup_product === "reel-room"
+    ) {
+      const { error: profileError } = await supabase.rpc(
+        "tp_ensure_profile",
+        {},
+      );
       if (profileError) {
         await supabase.auth.signOut({ scope: "local" });
-        setError("We couldn't open your To Posterity profile. Please try again.");
+        setError(
+          "We couldn't open your To Posterity profile. Please try again.",
+        );
         setLoading(false);
         return;
       }
@@ -57,17 +64,9 @@ export default function LoginPage() {
 
   return (
     <div>
-      <div className="text-center mb-10">
-        <div className="mb-6 flex justify-center">
-          <WaxSeal size={56} monogram="TP" />
-        </div>
-        <p className="label text-gold-dark mb-3">Welcome Back</p>
-        <h1 className="mb-2">Sign In</h1>
-        <p className="text-muted-foreground italic">
-          Continue your story
-        </p>
-      </div>
-
+      <h1>
+        Welcome <i>back.</i>
+      </h1>
       {error && (
         <p
           className="text-destructive bg-destructive/10 rounded-md p-3 mb-6"
@@ -112,7 +111,7 @@ export default function LoginPage() {
           className="w-full h-12 tracking-wide"
           disabled={loading}
         >
-          {loading ? "Signing in..." : "Sign In"}
+          {loading ? "Signing in..." : "Sign in"}
         </Button>
       </form>
 

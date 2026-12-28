@@ -1,14 +1,24 @@
+import Image from "next/image";
 export default function AuthLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="paper-texture flex min-h-screen flex-col items-center justify-center bg-background px-6 py-12">
-      <div className="w-full max-w-sm">{children}</div>
-      <p className="mt-10 text-muted-foreground italic">
-        Every life has a story worth keeping.
-      </p>
+    <div className="tp-studio tp-public tp-auth">
+      <div className="tp-scene">
+        <Image fill unoptimized preload src="/memories/lake.webp" alt="" />
+      </div>
+      <section>
+        <Image
+          width={64}
+          height={64}
+          unoptimized
+          src="/memories/wax.webp"
+          alt=""
+        />
+        {children}
+      </section>
     </div>
   );
 }

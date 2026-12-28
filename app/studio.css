@@ -1,4 +1,4 @@
-/* Signed-in editorial layout. Public pages keep their own typography. */
+/* Shared editorial layout for To Posterity. */
 body:has(.tp-studio) {
   --tp-pad: 6.25vw;
   --tp-book: Georgia, "Times New Roman", serif;
@@ -552,4 +552,202 @@ html:not(.dark) body:has(.tp-studio) {
 }
 body:has(.tp-studio) {
   padding-top: env(safe-area-inset-top);
+}
+
+/* Public pages and account entry */
+.tp-public {
+  padding-bottom: 0;
+}
+.tp-public-header .tp-tools > a {
+  width: auto;
+  padding: 0 18px;
+  border-radius: 30px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  font-size: 15px;
+}
+.tp-intro h1 {
+  margin: 0 0 20px;
+}
+.tp-intro p {
+  max-width: min(43vw, 24em);
+  font-size: 1.16em;
+  line-height: 1.5;
+  color: #fffaf0;
+  margin-bottom: 32px;
+  text-wrap: pretty;
+}
+.tp-intro strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tp-intro .tp-seal {
+  width: fit-content;
+}
+.tp-how h3 {
+  font-size: clamp(26px, 2.15vw, 44px);
+  margin: 20px 0 12px;
+}
+.tp-how h3 span {
+  font: 500 14px var(--tp-sans);
+  color: var(--primary);
+  margin-right: 14px;
+  vertical-align: middle;
+  letter-spacing: 1px;
+}
+.tp-how p {
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  max-width: 39em;
+}
+.tp-how .tp-cta {
+  margin: 44px auto 0;
+  gap: 12px;
+  width: fit-content;
+}
+.tp-end,
+.tp-end nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.tp-end {
+  border-top: 1px solid var(--border);
+  padding: 34px var(--tp-pad) calc(34px + env(safe-area-inset-bottom));
+  justify-content: space-between;
+}
+.tp-end nav {
+  font-size: 15px;
+}
+.tp-end a:hover {
+  color: var(--primary);
+}
+.tp-auth {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: calc(100svh - 84px - env(safe-area-inset-top));
+  border-top: 1px solid var(--border);
+}
+.tp-scene {
+  position: relative;
+}
+.tp-scene img {
+  object-position: 87% center;
+  object-fit: cover;
+}
+.tp-auth section {
+  width: min(390px, 83%);
+  margin: auto;
+  padding: 36px 0;
+  overflow-wrap: anywhere;
+}
+.tp-auth h1 {
+  font-size: clamp(42px, 4vw, 64px);
+  margin: 16px 0 28px;
+  letter-spacing: -0.055em;
+}
+.tp-auth label,
+.tp-auth button {
+  font: 500 16px var(--tp-sans);
+  letter-spacing: 0;
+}
+.tp-auth input {
+  font: 400 16px var(--tp-sans);
+  background: var(--card);
+  padding: 0 14px;
+  border-color: var(--border);
+}
+.tp-auth button {
+  border-radius: 40px;
+}
+.tp-auth form + div {
+  font-size: 12px;
+  margin: 18px auto;
+}
+.tp-auth section p:last-child {
+  font-size: 0.95em;
+  margin-top: 21px;
+}
+.tp-auth section a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 960px) {
+  .tp-how .tp-grid {
+    grid-template-columns: 1fr;
+  }
+  .tp-how article {
+    max-width: 610px;
+    margin: auto;
+  }
+}
+@media (max-width: 767px) {
+  .tp-intro {
+    height: auto;
+    min-height: clamp(550px, 72svh, 680px);
+    padding: 255px var(--tp-pad) 32px;
+  }
+  .tp-intro > img {
+    height: 62% !important;
+    object-position: 85% center;
+  }
+  .tp-intro:after {
+    background: linear-gradient(
+      0deg,
+      #101d19 38%,
+      #101d19c9 51%,
+      transparent 76%
+    );
+  }
+  .tp-intro p {
+    max-width: 24em;
+    font-size: 1em;
+    margin-bottom: 22px;
+  }
+  .tp-intro h1 {
+    margin-bottom: 12px;
+    font-size: clamp(42px, 13vw, 74px);
+  }
+  .tp-end {
+    flex-direction: column;
+  }
+  .tp-end nav {
+    gap: 16px;
+    font-size: 14px;
+  }
+  .tp-auth {
+    display: block;
+    min-height: 0;
+  }
+  .tp-scene {
+    height: clamp(96px, 15svh, 158px);
+  }
+  .tp-scene img {
+    object-position: 70% 45%;
+  }
+  .tp-auth section {
+    width: min(410px, 87.5%);
+    position: relative;
+    padding: 0 0 calc(30px + env(safe-area-inset-bottom));
+    margin-top: -30px;
+  }
+  .tp-auth section > img {
+    width: 56px;
+  }
+  .tp-auth h1 {
+    margin: 10px 0 20px;
+  }
+  .tp-auth form > div {
+    margin-bottom: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .tp-public-header .tp-tools > a {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .tp-end nav {
+    gap: 12px;
+  }
 }

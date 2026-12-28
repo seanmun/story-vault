@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { WaxSeal } from "@/components/WaxSeal";
 
 export default function SignupPage() {
   const [displayName, setDisplayName] = useState("");
@@ -51,21 +50,16 @@ export default function SignupPage() {
 
   if (success) {
     return (
-      <div className="text-center">
-        <div className="mb-6 flex justify-center">
-          <WaxSeal size={56} monogram="TP" />
-        </div>
-        <p className="label text-gold-dark mb-3">Sealed &amp; Sent</p>
-        <h1 className="mb-4">Check Your Email</h1>
-        <p className="lead italic text-muted-foreground mb-8">
-          We sent a confirmation link to{" "}
-          <strong className="text-foreground not-italic">{email}</strong>.
-          Click it to begin your legacy.
+      <div role="status">
+        <h1>
+          Check your <i>email.</i>
+        </h1>
+        <p>
+          Follow the link we sent to <strong>{email}</strong> to confirm your
+          account.
         </p>
-        <Link href="/login">
-          <Button variant="outline" className="tracking-wide">
-            Back to Sign In
-          </Button>
+        <Link className="tp-cta mt-6" href="/login">
+          Back to sign in
         </Link>
       </div>
     );
@@ -73,17 +67,9 @@ export default function SignupPage() {
 
   return (
     <div>
-      <div className="text-center mb-10">
-        <div className="mb-6 flex justify-center">
-          <WaxSeal size={56} monogram="TP" />
-        </div>
-        <p className="label text-gold-dark mb-3">Begin Today</p>
-        <h1 className="mb-2">Create Your Account</h1>
-        <p className="text-muted-foreground italic">
-          Start preserving your stories
-        </p>
-      </div>
-
+      <h1>
+        Start your <i>story.</i>
+      </h1>
       {error && (
         <p
           className="text-destructive bg-destructive/10 rounded-md p-3 mb-6"
@@ -96,7 +82,7 @@ export default function SignupPage() {
       <form onSubmit={handleSignup} className="space-y-5">
         <div className="space-y-2">
           <Label htmlFor="displayName" className="tracking-wide">
-            Display Name
+            Your name
           </Label>
           <Input
             id="displayName"
@@ -145,7 +131,7 @@ export default function SignupPage() {
           className="w-full h-12 tracking-wide"
           disabled={loading}
         >
-          {loading ? "Creating your vault..." : "Create Account"}
+          {loading ? "Creating your account…" : "Create account"}
         </Button>
       </form>
 
