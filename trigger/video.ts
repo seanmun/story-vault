@@ -1,4 +1,3 @@
-import { examplesFor } from "../lib/pipeline/continuity";
 import { canAssemble, shouldDraw, type FilmRequest } from "../lib/film";
 import { findPerson, matchingPeople } from "../lib/characters";
 import { task, logger } from "@trigger.dev/sdk";
@@ -37,10 +36,9 @@ export const generateStoryVideo = task({
   },
   run: async (request: FilmRequest | { storyId: string; version?: never }) => {
     // The previous production routes queued version 1 with only a story ID.
-    const payload: FilmRequest =
-      request.version === undefined
-        ? { storyId: request.storyId, version: 1, stage: "auto" }
-        : request;
+    const payload: FilmRequest = request.version === undefined
+      ? { storyId: request.storyId, version: 1, stage: "auto" }
+      : request;
     const supabase = createAdminClient();
 
     const { data: job, error: jobError } = await supabase
@@ -102,7 +100,7 @@ export const generateStoryVideo = task({
     const { data: scenes } = await supabase
       .from("story_scenes")
       .select(
-        "id, index, image_prompt, setting, characters_present, image_path, status, start_ms, end_ms, seed, direction,approved_path,reference_path",
+        "id, index, image_prompt, setting, characters_present, image_path, status, start_ms, end_ms, seed, direction,approved_path",
       )
       .eq("story_id", story.id)
       .order("index");
@@ -218,16 +216,9 @@ export const generateStoryVideo = task({
     for (const scene of scenes) {
       if (!shouldDraw(payload, scene)) continue;
       logger.info(`Illustrating scene ${scene.index + 1}/${scenes.length}`);
-      const imagePath = await generateSceneImage(supabase, {
-        examples: examplesFor(
-          scene,
-          scenes,
-          roster,
-          payload.version,
-          payload.stage === "remake",
-        ),
+      await generateSceneImage(supabase, {
         scene:
-          payload.stage === "redraw" || payload.stage === "remake"
+          payload.stage === "redraw"
             ? { ...scene, seed: payload.seed ?? null }
             : scene,
         direction:
@@ -238,14 +229,7 @@ export const generateStoryVideo = task({
         storyId: story.id,
         userId: story.user_id,
         characters: roster,
-        fallbackSeed: narrator?.locked_seed ?? 42,
-      });
-      // Make this illustration available to the rest of the same pass.
-      Object.assign(scene, {
-        status: "done",
-        image_path: imagePath,
-        approved_path: null,
-        reference_path: null,
+        fallbackSeed: 42,
       });
     }
 

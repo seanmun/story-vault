@@ -143,7 +143,6 @@ globalThis.fixture = {
       approved_path: null,
       direction: opts.direction,
     });
-    return scene.image_path;
   },
   renderStoryVideo: async (_, opts) => {
     renders.push(opts);
@@ -209,8 +208,6 @@ globalThis.fixture = {
   rows.current_story_appearances[0].image_path = "owner/replaced";
   await run();
   assert.equal(draws.length, 2);
-  assert.deepEqual(draws[0].examples, []);
-  assert.equal(draws[1].examples[0].path, rows.story_scenes[0].image_path);
   for (const opts of draws) {
     assert.equal(opts.characters.length, 1);
     assert.equal(opts.characters[0].reference_image_path, "owner/young");
@@ -227,7 +224,6 @@ globalThis.fixture = {
   await submit("redraw", { sceneId: "0", direction: "In the snow." });
   await run();
   assert.equal(draws.length, 3);
-  assert.equal(draws[2].examples[0].path, rows.story_scenes[1].image_path);
   assert.equal(draws[2].direction, "In the snow.");
   assert.equal(draws[2].characters[0].reference_image_path, "owner/replaced");
   assert.equal(
