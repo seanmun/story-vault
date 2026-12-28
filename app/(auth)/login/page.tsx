@@ -34,7 +34,7 @@ export default function LoginPage() {
       return;
     }
 
-    if (data.user.user_metadata.signup_product === "reel-room") {
+    if (data.user.app_metadata.provider === "google" || data.user.user_metadata.signup_product === "reel-room") {
       const { error: profileError } = await supabase.rpc("tp_ensure_profile", {});
       if (profileError) {
         await supabase.auth.signOut({ scope: "local" });
